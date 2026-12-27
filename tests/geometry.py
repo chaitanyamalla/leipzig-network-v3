@@ -67,3 +67,39 @@ for name in index["files"]:
         solids+=1
 assert solids==index["solids"]
 print(solids,"building solids in",len(index["files"]),"tiles")
+
+# Ensure the lane corrections address existing tile markings, the arrows
+# have usable lengths, and signal masts sit on the right of their stop lines.
+sites=arrows=bikes=0
+for k,data in read("road-detail.json").items():
+    x,y=map(int,k.split(","))
+    tile=read(f"streets/{x//4}_{y//4}.json")['c'][k]
+    for i,parts in data[0]:
+        assert tile['m'][i][0] in (0,1)
+        assert all(len(q)>=4 and len(q)%2==0 for q in parts)
+    for t,q in data[1]:
+        assert len(q)>=4 and len(q)%2==0
+        if 9<=t<=16:
+            length=math.hypot(*q[2:])/20
+            if t==16:
+                assert 1.86<length<2.1
+                bikes+=1
+            else:
+                assert 4.78<length<5.12
+                arrows+=1
+    for q in data[2] if len(data)>2 else []:
+        assert len(q)==6 and q[2]*q[4]+q[3]*q[5]>0
+        sites+=1
+assert arrows>1500 and sites>650 and bikes>100
+print(arrows,"direction arrows,",bikes,"bike markings,",sites,"signal poles")
+
+buf=(root/'leipzig-trees.bin').read_bytes()
+cells=struct.unpack_from('<I',buf)[0]
+start=4+6*cells
+n=sum(struct.unpack_from('<H',buf,8+i*6)[0] for i in range(cells))
+assert start+6*n==len(buf)
+rows=np.frombuffer(buf,np.uint8,offset=start).reshape(-1,6)
+family=rows[:,2]&15
+assert (family>=1).all() and (family<=9).all() and (rows[:,3]>0).all()
+assert (rows[family<8,4:]>0).all() and (family<8).sum()>150000
+print(int((family<8).sum()),'municipal trees,',int((family>=8).sum()),'additional canopy detections')

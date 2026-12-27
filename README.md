@@ -11,6 +11,8 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Layers → Trees** lets you select Light canopy, Full canopy or Hide trees. Light canopy is the default. Branches carry separate clusters of leaves, with larger foreground trees fading as you zoom in. Walking and driving keep obstacles visible. Hiding trees removes their shadows and collisions. The browser remembers the setting.
 - The map continues into the surrounding region. Detailed simulation and timetable coverage still end near the city boundary.
 
+[Georgiring](https://leipzig-network-v3.vercel.app/?view=ring) · [Wintergartenstraße signals](https://leipzig-network-v3.vercel.app/?view=crossing) · [Augustusplatz](https://leipzig-network-v3.vercel.app/?view=augustus) · [Hauptbahnhof cycle lane](https://leipzig-network-v3.vercel.app/?view=cycle)
+
 [Zeppelinbrücke](https://leipzig-network-v3.vercel.app/?view=zeppelin) · [Leipzig Nord](https://leipzig-network-v3.vercel.app/?view=nord) · [Leipzig MDR](https://leipzig-network-v3.vercel.app/?view=mdr) · [Leutzsch](https://leipzig-network-v3.vercel.app/?view=leutzsch) · [Region](https://leipzig-network-v3.vercel.app/?view=region)
 
 ![Leipzig Hauptbahnhof in the V3 replay](docs/hauptbahnhof.jpg)
@@ -26,6 +28,16 @@ python3 -m http.server 4183 --bind 127.0.0.1 --directory public
 ```
 
 Open [localhost](http://127.0.0.1:4183/). Use a WebGL-capable browser with internet access for the base map and current timetable. No package build is needed. Vercel serves `public` and the optional functions in `api`. Without extra credentials feedback uses the visitor's mail app and the counter stays hidden. No external storage is needed for postcards.
+
+## Streets and trees
+
+![Georgiring with direction arrows and tram tracks](docs/georgiring.jpg)
+
+Open Explore → Streets for four views along the inner ring. On selected one-way roads the renderer uses OpenStreetMap lane counts, directions and bicycle lane tags. The compiler measures the modelled asphalt across each road to place dividers, direction arrows, cycle symbols and tyre wear. The supplementary markings cover 424 street squares. Other sections retain the existing rendering. The source polygons and mapped lane attributes can have different survey dates. Turn arrows and signal pole positions are inferred.
+
+The signal placement combines stop lines, mapped crossings and nearby OpenStreetMap signal nodes. The demonstration uses a repeating 72-second cycle with directional phases. Ambient cars respond to the lights. Transit follows the timetable independently. Actual signal timing, turning restrictions, queue lengths and individual vehicle movements are not reproduced.
+
+The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 
 ## City and transport geometry
 
@@ -51,6 +63,8 @@ python3 scripts/build_tracks.py --tram build/tram.json --rail build/rail.json --
 PYTHONPATH=scripts python3 -c 'from finish_sites import fix_tracks; fix_tracks("build/tracks.json","public")'
 python3 scripts/refine.py ../leipzig-network-v2/public
 python3 scripts/survey.py /path/to/shapefiles
+python3 scripts/road_detail.py Leipzig.osm.pbf
+python3 scripts/municipal_trees.py Baumkataster_Stadt_Leipzig.csv
 ```
 
 The [daily workflow](.github/workflows/daily-data.yml) builds timetable days from DELFI and replaces the generated `daily-data` branch. Keep manual edits on main. The browser requests the Berlin date from that branch, then the original project's daily feed. If neither is available, a labelled sample day loads from the repository. Vehicle locations are simulated from the timetable. Delays, diversions and current construction can differ. Use official services for travel decisions.
@@ -66,12 +80,14 @@ python3 tests/geometry.py
 npm install --no-save --package-lock=false playwright
 node tests/browser.cjs
 node tests/crossings.cjs
+node tests/roads.cjs
 ```
 
 The route check measures joins and distance to the nearest mapped rail every four metres across distinct tram and S-Bahn sections. A nearby rail could be the wrong parallel track. The geometry test checks platform triangles and horizontal clearances, street rings and building tile indices. The browser test requires Chrome and a running server. Set URL to run against a deployment and SHOTS to an existing directory for screenshots.
 
 ## Data and credits
 
+- [Stadt Leipzig, Baumkataster in CSV format](https://opendata.leipzig.de/dataset/baumkataster-stadt-leipzig1/resource/c52d0030-09ef-4dc6-9066-ef0680a13a44), transformed and combined with canopy detections under [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0).
 - [Stadt Leipzig, 3D-Stadtmodell LoD2](https://opendata.leipzig.de/dataset/3d-stadtmodell) and GeoSN terrain, aerial and cadastral data, modified under [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0).
 - © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps](https://overturemaps.org/), derived street, rail and related databases under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). OSM extract via BBBike.
 - DELFI e.V. via [gtfs.de](https://gtfs.de/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered and transformed for replay.

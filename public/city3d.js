@@ -672,6 +672,9 @@ const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
    as wide as the measured kerbs; the lines beside them tell cars, people, stops and trees where a street is. */
 const STREETS = {T:1200, files:null, got:new Map(), polys:new Map(), wait:0};
 fetch("streets/index.json").then(r => r.ok ? r.json() : null).catch(() => null).then(d => { STREETS.files = new Set(d ? d.files : []); CITYLOOK.s.featDirty = true; repaint(); });
+fetch("road-detail.json").then(r=>r.ok?r.json():null).then(d=>{
+  if(d){STREETS.paint=d;repaint()}
+}).catch(()=>{});
 const streetTile = (x, y) => Math.floor(x/STREETS.T) + "_" + Math.floor(y/STREETS.T);
 const built = (x, y) => STREETS.files.has(streetTile(x, y));                                // is there a finished street plan here? (metres)
 function streetFiles(){                                                                     // the files around the viewer
@@ -780,6 +783,7 @@ function streetMaterial(u, pass){
 varying vec4 vS, vL;                                  // vL: length, junction at the start, junction at the end, extra
 varying vec2 vW2; varying float vDist;
 uniform float uNight, uSnow, uWet, uFog, uPass; uniform vec3 uFogC;     // uPass: 0 everything, 1 surface only, 2 track bed, 3 rails
+float segInk(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));}
 float sh1(vec2 p){ p = mod(p, 289.0); p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x*7.13); }
 float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
   return mix(mix(sh1(i), sh1(i + vec2(1,0)), f.x), mix(sh1(i + vec2(0,1)), sh1(i + vec2(1,1)), f.x), f.y); }
@@ -790,11 +794,58 @@ float px = max(length(fwidth(vW2))*0.75, 0.002), near = 1.0 - smoothstep(0.12, 0
 float snowy = 0.0;
 if (vS.w > 19.5){                                       // markings and kerbs: soft edges, thinner than a pixel they fade away. vL.x: 0 line, 1 dashes, 2 stop line, 3 edge of a crossing, 4 zebra, 5 parking space, 6 kerb
   float a = lb(-vS.z, vS.z, vS.y, wy)*min(1.0, 2.0*vS.z/wy), ty = vL.x;
-  if (ty > 5.5){
-    float bevel=lb(-.102,.102,vS.y,wy);
-    float joint=lb(.025,.975,fract(vS.x),wx);
-    vec3 stone=mix(vec3(.38,.39,.39),vec3(.87,.86,.81),bevel*(.73+.27*joint));
-    diffuseColor=vec4(stone,a*.96);snowy=.8;
+  if(ty>7.5){
+    // Tyre wear follows the surveyed lane centres. Arrow bits run
+    // left, straight, right, in the local direction of travel.
+    float x=vS.x,y=vS.y,w=max(.011,.62*min(px,.2));
+    if(ty<8.5){
+      float track=1.-smoothstep(.07,.32,abs(abs(y)-.79));
+      diffuseColor=vec4(vec3(.085,.091,.105),track*(.075+.095*sn(vW2*.63))*near);
+    }else{
+      float paint=0.;
+      if(ty>15.5){
+        vec2 p=vec2(x-1.,y);
+        float wheels=abs(length(vec2(abs(p.x)-.54,p.y))-.295);
+        float frame=min(segInk(p,vec2(-.54,0.),vec2(-.23,.43)),segInk(p,vec2(-.54,0.),vec2(.02,.04)));
+        frame=min(frame,segInk(p,vec2(-.25,.48),vec2(.02,.04)));
+        frame=min(frame,segInk(p,vec2(.02,.04),vec2(.31,.38)));
+        frame=min(frame,segInk(p,vec2(-.22,.36),vec2(.31,.38)));
+        frame=min(frame,segInk(p,vec2(.54,0.),vec2(.27,.53)));
+        frame=min(frame,segInk(p,vec2(.27,.53),vec2(.44,.55)));
+        frame=min(frame,segInk(p,vec2(-.37,.48),vec2(-.14,.48)));
+        paint=1.-smoothstep(.025-w,.036+w,min(wheels,frame));
+      }else{
+        float code=floor(ty+.5)-8.;
+        bool straight=mod(floor(code*.5),2.)>0.;
+        paint=lb(.08,straight?4.1:3.12,x,w)*lb(-.115,.115,y,w);
+        if(straight)paint=max(paint,lb(3.55,5.,x,w)*smoothstep(-w,w,(5.-x)*.31-abs(y)));
+        float bend=straight?2.36:3.02;
+        for(int dir=-1;dir<=1;dir+=2){
+          if(dir==1?mod(code,2.)<.5:code<3.5)continue;
+          float d=y*float(dir);
+          float stem=lb(0.,.61,d,w)*lb(bend-.11,bend+.11,x,w);
+          float head=lb(.48,1.08,d,w)*smoothstep(-w,w,(1.08-d)*.75-abs(x-bend));
+          paint=max(paint,max(stem,head));
+        }
+      }
+      diffuseColor=vec4(vec3(.97,.96,.90),paint*(.76+.22*sn(vW2*6.))*(1.-.30*uNight));
+    }
+  }else if(ty>6.5){
+    diffuseColor=vec4(vec3(.96,.95,.89),a*.92);
+  }else if(ty>5.5){
+    float edge=abs(vS.y);
+    float joint=lb(.012,.988,fract(vS.x),wx);
+    float face=1.-smoothstep(.085,.14,edge);
+    float gutter=lb(.025,.975,fract(vS.x*3.),wx*3.);
+    vec3 base=vec3(.31,.32,.325)*(.79+.17*gutter+.18*sn(vW2*4.));
+    vec3 stone=vec3(.78,.765,.715)*(.72+.24*joint+.10*sn(vW2*2.));
+    vec3 colour=mix(base,stone,face);
+    float slot=mod(vS.x+4.,24.);
+    if(slot<.6 && edge>.16 && edge<.38){
+      float holes=lb(.19,.35,edge,wy)*lb(.12,.75,fract(slot*16.),wx*16.);
+      colour=vec3(.195,.20,.205)*(1.-.77*holes);
+    }
+    diffuseColor=vec4(colour,(1.-smoothstep(.34,.44,edge))*.96);snowy=.8;
   }
   else {
     if (ty > 0.5 && ty < 1.5) a *= lb(0.0, 3.0, mod(vS.x, 9.0), wx); else if (ty > 2.5 && ty < 3.5) a *= lb(0.0, 0.5, mod(vS.x, 0.8), wx); else if (ty > 3.5 && ty < 4.5) a *= lb(0.0, 0.5, mod(vS.x, 1.0), wx);
@@ -806,7 +857,10 @@ if (vS.w > 19.5){                                       // markings and kerbs: s
   if (k < 10.5) {
     vec2 grainCoord=vW2*vec2(.31,.18);
     float wear=sn(grainCoord)+.35*sn(vW2*2.);
-    diffuseColor.rgb *= .83+.20*wear+.23*grain*near;
+    float aggregate=sh1(floor(vW2*46.))-.5;
+    float seam=abs(sn(vW2*.42+.3*sn(vW2*2.))-.52);
+    float cracks=(1.-smoothstep(.001,.012,seam))*smoothstep(.52,.9,sn(vW2*.15));
+    diffuseColor.rgb *= .88+.23*wear+.27*grain*near+.22*aggregate*(1.-smoothstep(.012,.045,px))-.29*cracks*near;
     diffuseColor.rgb+=uWet*vec3(.08,.12,.17)*smoothstep(.5,.86,wear);
   }
   else if (k < 11.5){ vec2 p = vW2*vec2(5.6, 6.6); p.x += 0.5*mod(floor(p.y), 2.0) + 0.25*sn(vW2*1.3); float st = sh1(floor(p)), j = lb(0.07, 0.93, fract(p.x), fwidth(p.x))*lb(0.07, 0.93, fract(p.y), fwidth(p.y));
@@ -950,7 +1004,7 @@ function tracksInRoad(pts, len, tris){
 function streetSquareVer(k){
   const S = CITYLOOK.s; let v = 0; const l = S.idx?.get(k);
   if (l && l.some(r => r.kind === "tram")){ const [x, y] = k.split(",").map(Number); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (i || j) v += S.cver.get((x + i) + "," + (y + j)) || 0; }
-  return S.ver + ":" + (S.cver?.get(k) || 0) + ":" + v;
+  return S.ver + ":" + (S.cver?.get(k) || 0) + ":" + v + (STREETS.paint?.[k]?":lanes":"");
 }
 // the contact wire over the track, and a mast every 36 m on the outer side
 function overhead(pts, len, r, wire, masts){
@@ -965,7 +1019,7 @@ function overhead(pts, len, r, wire, masts){
 }
 const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
 function buildChunkStreets(list, G, near, key){
-  const rails=[], B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
+  const signals=[], guides=[], rails=[], B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
   let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
   const toLocal = ([lon, lat, z, corner]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
@@ -1026,16 +1080,29 @@ function buildChunkStreets(list, G, near, key){
     bin = "flat"; for (const t of F.p || []) area(t, true);
     for (const q of F.s || []) ribbon(deltas(q, X0, Y0).map(at2), -1.5, 1.5, 0.1, ST_COL.rail, 7, 1.5, 0);
     for (const t of F.r || []) area(t, false);
-    bin = "mark"; const line = (q, ty) => { const w = MARK_W[ty], o = w + 0.12; total = ty; ribbon(deltas(q, X0, Y0).map(at2), -o, o, 0.13, [1, 1, 1], 20, w, 0); };
+    bin = "mark"; const line = (q, ty) => { const w = MARK_W[ty] ?? (ty===7 ? .13 : 1.13), o = w + 0.12; total = ty; ribbon(deltas(q, X0, Y0).map(at2), -o, o, 0.13, [1, 1, 1], 20, w, 0); };
     // Taper both sides of the stone down to grade. The source edge
     // has no reliable left/right orientation, especially on islands.
-    for(const q of F.k||[]){
+    const [edits,paint,sites=[]]=STREETS.paint?.[key]||[[],[]], clipped=new Map(edits);
+    for(const q of [...(F.k||[]),...paint.filter(([ty])=>ty===17).map(([,q])=>q)]){
       const points=deltas(q,X0,Y0).map(at2);
       total=6;
-      for(const [a,b] of [[-.145,-.092],[-.092,.092],[.092,.145]])
+      for(const [a,b] of [[-.445,-.144],[-.144,-.092],[-.092,.092],[.092,.144],[.144,.445]])
         ribbon(points,a,b,.13,[1,1,1],20,MARK_W[6],0);
     }
-    for (const [ty, q] of F.m || []) line(q, ty);
+    for(const row of sites){
+      const [a,b,p]=deltas(row,X0,Y0).map(at2);
+      const width=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      const ux=(a[1]-b[1])/width,uy=(b[0]-a[0])/width;
+      signals.push({x:p[0],y:p[1],cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ux,uy,width,angle:Math.atan2(uy,ux),wide:width>7.5});
+    }
+    for(const [ty,q] of paint)if(ty===8)guides.push(deltas(q,X0,Y0).map(at2));
+    for(const [ty,q] of paint)if(ty===8)line(q,ty);
+    (F.m||[]).forEach(([ty,q],i)=>{
+      if(clipped.has(i)){for(const part of clipped.get(i))line(part,ty)}
+      else line(q,ty);
+    });
+    for(const [ty,q] of paint)if(ty!==8&&ty!==17)line(q,ty);
     bin = null; total = 0;
     // on bridges, on ramps and in cuttings: the same kind of plan, every corner with its own height [x, y, z, metres along, metres to the left]
     for (const [sf, mk, hw, len, rings] of F.h || []){
@@ -1121,7 +1188,7 @@ function buildChunkStreets(list, G, near, key){
   const nrm = new Float32Array(nV*3); for (let i = 2; i < nrm.length; i += 3) nrm[i] = 1;
   g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
   ST_PASSES.forEach(([bin], i) => { if (B[bin].P.length) g.addGroup(at[bin], B[bin].P.length/3, i); });
-  return {g, lanes:Object.assign(lanes, {wire, masts, rails, slots:(F?.c || []).map(([x, y, a]) => { const p = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]); return [p[0], p[1], a/100]; })})};
+  return {g, lanes:Object.assign(lanes, {wire, masts, rails, signals, guides, slots:(F?.c || []).map(([x, y, a]) => { const p = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]); return [p[0], p[1], a/100]; })})};
 }
 
 /* ---------------- chunk management (shared by buildings and streets) ---------------- */
@@ -1263,6 +1330,8 @@ function refreshTraffic(G){
   const T = CITYLOOK.traffic, cars = [], peds = [];
   const phone = phoneish(), capC = phone ? 220 : 520, capP = phone ? 160 : 380;
   const chunks = [...CITYLOOK.s.chunks.values()].filter(ch => ch.mesh.visible && ch.extra);
+  trafficSignals(chunks,T);
+  T.guides=guideGrid(chunks);
   for (const ch of chunks) for (const ln of ch.extra){
     const n = Math.floor(ln.len*(LANE_DENS[ln.cls] || 0));
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
@@ -1339,9 +1408,10 @@ const byWay = (X, Y) => { const lon = X/C_KX, lat = Y/C_KY; if (typeof snapAll =
   return (BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(e => { const t = Math.max(0, Math.min(e.len, (x - e.ax)*e.dx + (y - e.ay)*e.dy)); return e.prof && Math.hypot(e.ax + e.dx*t - x, e.ay + e.dy*t - y) < (e.k === "road" ? e.w/2 + 0.3 : e.k === "path" ? 1.4 : 1.9); }); };
 // where in the road can cars of this direction drive without being on tram tracks? null: nowhere
 function freeLane(ln, dir, G){
-  let c = ln.free; if (!c || c.n !== CITYLOOK.s.reg.size) c = ln.free = {n:CITYLOOK.s.reg.size}; if (c[dir] !== undefined) return c[dir];
+  let c = ln.free; if (!c || c.n !== CITYLOOK.s.reg.size || c.painted!==!!STREETS.paint) c = ln.free = {n:CITYLOOK.s.reg.size,painted:!!STREETS.paint}; if (c[dir] !== undefined) return c[dir];
   const std = ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45, ln.r?.done && PARKED[ln.cls] ? Math.max(1.05, ln.hw - 2.7) : 9);
-  for (const lane of ln.oneway ? [0, 1.6, -1.6, 2.6, -2.6] : [std, ln.hw - 1.2]){
+  const preferred=ln.oneway ? guideLane(ln,CITYLOOK.traffic.guides) : null;
+  for (const lane of ln.oneway ? [preferred??(ln.hw>3.1?1.55:0), 0, 1.6, -1.6, 2.6, -2.6] : [std, ln.hw - 1.2]){
     if (Math.abs(lane) > ln.hw - 1) continue; let bad = 0, n = 0;
     for (let s = 3; s < ln.len; s += 7, n++){ const [x, y, a] = lanePoint(ln, s, -dir*lane), [X, Y] = localKX(G, x, y); if (segAt(X, Y, 1.0, (r, q) => isTrack(r) && Math.abs(q.dx*Math.cos(a) + q.dy*Math.sin(a)) > 0.8)) bad++; }
     if (bad <= Math.min(1, n*0.1)) return (c[dir] = lane);
@@ -1364,7 +1434,10 @@ function driveCar(c, dt){                                 // returns false while
   if (want && c.mates) for (const m of c.mates) if (m !== c){ const g = (m.s - c.s)*c.dir; if (g > 0 && g < 8.5){ want = Math.min(want, g < 6.5 ? 0 : (m.go ?? 1)*0.9); } }
   // already on the tracks when a tram comes, or a bus right behind: drive on instead of stopping there
   if (TBOX.ahead.some(p => Math.abs(p[0] - x) < 3.4 && Math.abs(p[1] - y) < 3.4) || boxHit(x - ux*8, y - uy*8, 1, 0.5)) want = 1.6;
-  c.go = (c.go ?? 1) + (want - (c.go ?? 1))*Math.min(1, dt*(want ? 1.6 : 5)); c.s += c.dir*c.v*c.go*dt;
+  const stop=signalLimit(x,y,ux,uy);
+  want=Math.min(want,Math.sqrt(6*stop)/c.v);
+  c.go=(c.go??1)+(want-(c.go??1))*Math.min(1,dt*(want?1.6:5));
+  c.s+=c.dir*Math.min(stop,c.v*c.go*dt);
   return ![-1.9, 0, 1.9].some(d => boxHit(x + ux*d, y + uy*d, 0.5, 0.75));
 }
 function lanePoint(ln, s, off){
@@ -1394,7 +1467,7 @@ const cityStreetsLayer = {
     const inst = (geo, mat, cap, colour) => { const q = new THREE.InstancedMesh(geo, mat, cap); q.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (colour) q.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3); q.frustumCulled = false; q.count = 0; q.renderOrder = 5; this.scene.add(q); return q; };
     const carMat = paintedInstances("car"), pm = pedMaterial(), solid = withFog(new THREE.MeshLambertMaterial({vertexColors:true}), null, "plain");
-    this.solid = solid;
+    this.solid = solid;prepareSignals(this,inst,solid);
     this.carM = KINDS3.map(k => inst(carMerged(k), carMat, 600, true)); this.parkM = this.carM.map(q => inst(q.geometry, carMat, 700, true));
     this.pedM = [0, 1].map(k => { const g = pedMerged(k); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); });
     // simpler copies for those that look small
@@ -1444,6 +1517,7 @@ const cityStreetsLayer = {
       T.cx = -gx/k; T.cy = -gy/k;
       if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
       const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
+      drawSignals(this,T,put,gx,gy,k,z>=16);
       trafficBoxes(G, T);
       for (const c of T.cars){
         const clear = driveCar(c, dt*moving);
@@ -1485,6 +1559,7 @@ const cityStreetsLayer = {
       let w = this.wires.get(key); if (!w){ const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(ch.extra.wire, 3)); w = new THREE.LineSegments(g, this.wireMat); w.ch = ch; w.frustumCulled = false; w.renderOrder = 6; this.scene.add(w); this.wires.set(key, w); }
       w.visible = true; w.position.set((G.x - o.x)/m0, -(G.y - o.y)/m0, 0); w.scale.setScalar(G.m/m0);
     }
+    if(!showT)drawSignals(this,T,null,0,0,0,false);
     const still = showT && z >= 15.9;
     for (const M of [...this.parkM, this.lampM, this.mastM]) M.visible = still;
     this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.42*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);

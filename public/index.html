@@ -741,7 +741,7 @@ function renderDataTexts(){
   const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
   const n = data.trips.length.toLocaleString(de ? "de-DE" : "en-GB"), note = t(data.meta.note);
   $("aboutBody").innerHTML = aboutHTML({de, n, day, routed, total, sample:state.sample});
-  $("aboutBody").insertAdjacentHTML("beforeend", '<p class="credits">3D-Stadtmodell LoD2 © <a href="https://opendata.leipzig.de/dataset/3d-stadtmodell">Stadt Leipzig</a> · <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a> (' + (de ? 'bearbeitet, ergänzt durch stilisierte Fassaden und OpenStreetMap. Fahrplan im Stadtgebiet, Karte auch im Umland.' : 'modified, with stylised facades and OpenStreetMap infill. Timetable coverage is limited to the city. Explore the surrounding region on the map.') + ')</p>');
+  $("aboutBody").insertAdjacentHTML("beforeend", '<p class="credits"><a href="https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1">Baumkataster</a> &amp; 3D-Stadtmodell LoD2 © <a href="https://opendata.leipzig.de/dataset/3d-stadtmodell">Stadt Leipzig</a> · <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a> (' + (de ? 'bearbeitet, ergänzt durch stilisierte Fassaden und OpenStreetMap. Fahrplan im Stadtgebiet, Karte auch im Umland.' : 'modified, with stylised facades and OpenStreetMap infill. Timetable coverage is limited to the city. Explore the surrounding region on the map.') + ')</p>');
   if (typeof renderVisits === "function") renderVisits();
 }
 function setLang(l){
@@ -1791,7 +1791,7 @@ function buildColliders(){
   }
   // tree trunks: small solid squares
   for (const t of TREES.list){
-    const x = (t.lon - COL.lon0)*COL.kx, y = (t.lat - COL.lat0)*COL.ky, r = .10 + t.h*.016;
+    const x = (t.lon - COL.lon0)*COL.kx, y = (t.lat - COL.lat0)*COL.ky, r = .07 + (t.stem||t.h*.026)*.5;
     if (Math.abs(x) > R || Math.abs(y) > R) continue;
     const id = COL.polys.push({rings:[[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]],
                                x0:x - r, y0:y - r, x1:x + r, y1:y + r}) - 1;
@@ -2610,20 +2610,25 @@ function bboxOf(ring){
   for (const [x, y] of ring){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return [x0, y0, x1, y1];
 }
-// every tree at its real place and height, found in the state's height data and infrared aerial photos
-// (scripts/build_trees.py): 3 bytes each, filed by 400 m square; a square is unpacked when it comes into view
-const TREE_H = [4, 6.5, 9, 12, 15, 18.5, 22, 26];
-fetch("trees.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null).then(buf => {
-  if (!buf) return;
-  const v = new DataView(buf), n = v.getUint32(0, true), idx = new Map(); let at = 4 + n*6;
-  for (let i = 0; i < n; i++){ const o = 4 + i*6, c = v.getUint16(o + 4, true); idx.set(v.getInt16(o, true) + "," + v.getInt16(o + 2, true), [at, c]); at += c*3; }
-  TREES.bytes = new Uint8Array(buf); TREES.real = idx; TREES.chunks.clear(); TREES.listKey = ""; repaint();
+// Four hundred metre cells. Each record packs x/y (10 bits each), a
+// genus group, quarter-metre height and crown width, and stem diameter in cm.
+fetch("leipzig-trees.bin").then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(buf=>{
+  if(!buf)return;
+  const v=new DataView(buf), n=v.getUint32(0,true), idx=new Map();
+  let at=4+n*6;
+  for(let i=0;i<n;i++){
+    const o=4+i*6,count=v.getUint16(o+4,true);
+    idx.set(v.getInt16(o,true)+","+v.getInt16(o+2,true),[at,count]);at+=count*6;
+  }
+  if(at!==buf.byteLength)return;
+  TREES.bytes=new Uint8Array(buf);TREES.real=idx;TREES.chunks.clear();TREES.listKey="";repaint();
 });
-function realTrees(cx, cy){
-  const [at, n] = TREES.real.get(cx + "," + cy) || [0, 0], B = TREES.bytes, out = [];
-  for (let i = 0, p = at; i < n; i++, p += 3){
-    const w = B[p] << 16 | B[p+1] << 8 | B[p+2], a = w >> 14, b = (w >> 4) & 1023;
-    out.push([(cx + (a + 0.5)/1024)*TREE_CHUNK/TREE_KX, (cy + (b + 0.5)/1024)*TREE_CHUNK/TREE_KY, TREE_H[(w >> 1) & 7], w & 1]);
+function realTrees(cx,cy){
+  const [at,n]=TREES.real.get(cx+","+cy)||[0,0],B=TREES.bytes,out=[];
+  for(let i=0,p=at;i<n;i++,p+=6){
+    const w=B[p]<<16|B[p+1]<<8|B[p+2],x=w>>14,y=(w>>4)&1023;
+    out.push([(cx+(x+.5)/1024)*TREE_CHUNK/TREE_KX,(cy+(y+.5)/1024)*TREE_CHUNK/TREE_KY,
+              B[p+3]/4,w&15,B[p+4]/4,B[p+5]/100]);
   }
   return out;
 }
@@ -2654,10 +2659,10 @@ function chunkTrees(cx, cy, bucket){
   const lo0 = cx*TREE_CHUNK/TREE_KX, lo1 = (cx + 1)*TREE_CHUNK/TREE_KX, la0 = cy*TREE_CHUNK/TREE_KY, la1 = (cy + 1)*TREE_CHUNK/TREE_KY;
   const areas = bucket.filter(a => a.kind > 0), water = bucket.filter(a => a.kind === 0), out = [];
   if (TREES.real){
-    for (const [lon, lat, h, green] of realTrees(cx, cy)){
+    for (const [lon, lat, h, family, diameter, stem] of realTrees(cx, cy)){
       const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0), a = Math.round(lon*1e6), b = Math.round(lat*1e6);
       out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
-                h:h*(0.88 + 0.24*hash2(a, b, 3)), conif:!!green && h > 5 && hash2(a, b, 4) < 0.7, rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
+                h:family<8?h:h*(.90+.20*hash2(a,b,3)), family, diameter, stem, conif:family===1 || (family===9 && h>5 && hash2(a,b,4)<.7), rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
     }
     return out;
   }
@@ -2689,7 +2694,7 @@ function chunkTrees(cx, cy, bucket){
   return out;
 }
 // each square's trees as ready-made instance matrices and colours, relative to the fixed point G
-const TREE_GREEN = {leafy:[[.29,.49,.25],[.63,.69,.32]], conifer:[[.24,.43,.28],[.39,.55,.31]]};
+
 const _tm = {m4:null, q:null, e:null, v:null, s:null};
 // density by distance from the view centre: full near, thinner farther (tiny on screen there)
 const TREE_LEVELS = [1, 0.5, 0.3, 0.16, 0.08, 0.04];
@@ -2698,17 +2703,27 @@ function packTrees(trees){
   if (!_tm.m4){ _tm.m4 = new THREE.Matrix4(); _tm.q = new THREE.Quaternion(); _tm.e = new THREE.Euler(); _tm.v = new THREE.Vector3(); _tm.s = new THREE.Vector3(); }
   const {m4, q, e, v, s} = _tm, G = TREES.G;
   trees.sort((a, b) => a.tint - b.tint);           // random order: any first part is an even thinning
-  const canopy=$("optTrees").value==="full"?1.38:.93;
+  const canopy=$("optTrees").value==="full"?1:.82;
+  // Conifers, lime, maple, oak/plane, ash, poplar, mixed broadleaf.
+  const greens=[[.36,.51,.27],[.21,.38,.26],[.39,.54,.24],[.32,.48,.21],[.31,.45,.22],[.42,.55,.29],[.34,.49,.30],[.38,.50,.23]];
   const nC = trees.filter(t => t.conif).length, nL = trees.length - nC;
   const P = {trees, trunk:new Float32Array(trees.length*16), leafy:new Float32Array(nL*16), conifer:new Float32Array(nC*16),
              leafyC:new Float32Array(nL*3), coniferC:new Float32Array(nC*3), n:{leafy:0, conifer:0}};
   trees.forEach((t, i) => {
-    const k = t.mk/G.m, w = t.h*canopy*(.9+.16*Math.cos(t.rot))*Math.min(1, Math.pow(15/t.h, 0.4));      // tall trees are slimmer
-    v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, (t.z || 0)*k); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
-    m4.compose(v, q, s); m4.toArray(P.trunk, i*16);
-    const kind = t.conif ? "conifer" : "leafy", [a, b] = TREE_GREEN[kind], j = P.n[kind]++;
-    m4.toArray(P[kind], j*16);
-    P[kind + "C"].set([a[0] + (b[0] - a[0])*t.tint, a[1] + (b[1] - a[1])*t.tint, a[2] + (b[2] - a[2])*t.tint], j*3);
+    const k=t.mk/G.m, family=t.family||0;
+    const w=canopy*(t.diameter || t.h*(.50+.1*Math.cos(t.rot))*Math.min(1,Math.pow(16/t.h,.55)));
+    v.set((t.mx-G.x)/G.m,-(t.my-G.y)/G.m,(t.z||0)*k);
+    e.set(0,0,t.rot);q.setFromEuler(e);
+    const trunk=(t.stem||t.h*.026)*k;
+    s.set(trunk,trunk,t.h*k);
+    m4.compose(v,q,s).toArray(P.trunk,i*16);
+    const kind=t.conif?"conifer":"leafy",j=P.n[kind]++;
+    const rise=family===6 ? -.10 : family===4 ? .12 : family===2 ? .058 : .08;
+    v.z+=rise*t.h*k;
+    s.set(w*k,w*k*(.93+.09*Math.sin(t.rot)),t.h*k*(1-rise));
+    m4.compose(v,q,s).toArray(P[kind],j*16);
+    const c=greens[family]||greens[t.conif?1:0];
+    P[kind+"C"].set(c.map(v=>v*(.88+.27*t.tint)),j*3);
   });
   // how many of each to draw at a given density (farther squares are thinned out)
   P.at = {};
@@ -2725,7 +2740,7 @@ function offRoad(list){
   return list.filter(t => {
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
-    x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path") || segAt(x, y, 0.4*t.h*Math.min(1, Math.pow(15/t.h, 0.4)) + 0.2, isTrack)) return false;          // nor its crown over a track
+    x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path") || segAt(x, y, (t.diameter ? .42*t.diameter : .28*t.h) + 0.2, isTrack)) return false;          // nor its crown over a track
     t.lon = x/TREE_KX; t.lat = y/TREE_KY; const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0); t.mx = mc.x; t.my = mc.y; t.z = groundZ(t.lon, t.lat) || 0; return true;
   });
 }
@@ -2820,45 +2835,49 @@ function leafSpray(){
       return;
     }
     const shade=135+random()*76;
-    for(let i=0;i<20;i++){
+    for(let i=0;i<7;i++){
       const a=random()*Math.PI*2,r=Math.sqrt(random())*43;
-      const l=Math.round(Math.min(255,shade+random()*59));
+      const l=Math.round(Math.min(255,shade+random()*52));
       ctx.fillStyle='rgb('+l+','+l+','+Math.round(.89*l)+')';
-      ctx.beginPath();ctx.ellipse(u+r*Math.sin(a),v+r*Math.cos(a),3+random()*4,7+random()*7,a+.4,0,2*Math.PI);ctx.fill();
+      ctx.beginPath();ctx.ellipse(u+r*Math.sin(a),v+r*Math.cos(a),3+random()*3,4+random()*5,a+.4,0,2*Math.PI);ctx.fill();
     }
   }
-  twig(256,508,0,119,4);
+  // Woody fans radiate out to each side, leaving light between boughs.
+  for(const [a,len] of [[-.94,81],[-.50,106],[.03,119],[.62,102],[1.04,79]])twig(256,506,a,len,4);
   return new THREE.CanvasTexture(c);
 }
 // Local Z is up. Sprays face different directions so the canopy stays
 // open from the side, from the cab, and when looking down on a park.
 function treeGeometries(){
-  const limbs=[],up=new THREE.Vector3(0,1,0);
-  function branch(a,b,r,s){
-    const d=b.clone().sub(a),c=a.clone().lerp(b,.5);
-    const g=new THREE.CylinderGeometry(s,r,d.length(),5,1,true);
-    g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up,d.normalize())));
-    limbs.push(g.translate(c.x,c.y,c.z));
-  }
+  // X and Y are measured in trunk diameters, Z in tree heights.
+  // Horizontal rings keep the base level under non-uniform scaling.
   const point=(z,r=0,a=0)=>new THREE.Vector3(r*Math.cos(a),r*Math.sin(a),z);
-  branch(point(0),point(.64),.018,.007);
-  branch(point(.64),point(.84),.007,.0015);
+  const rings=[[0,0,0,.68],[.065,0,0,.51],[.29,.10,.04,.41],[.45,.04,.13,.29],[.71,-.22,.11,.06]];
+  const bark=[];
+  for(let i=1;i<rings.length;i++)for(let j=0;j<7;j++){
+    for(const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]){
+      const [z,x,y,r]=rings[i-1+v],a=(j+u)*2*Math.PI/7;
+      bark.push(x+r*Math.cos(a),y+r*Math.sin(a),z);
+    }
+  }
+  const trunk=new THREE.BufferGeometry();
+  trunk.setAttribute("position",new THREE.Float32BufferAttribute(bark,3));
+  trunk.computeVertexNormals();
   function sprays(pine){
     const pos=[],uv=[],norm=[];
-    for(let i=0;i<10;i++){
-      const a=i*2.39996, f=i/9;
-      const base=pine ? .32+.055*i : .39+.023*i;
-      const spread=pine ? .18-.13*f : .12+.058*Math.sin(5*f)-.055*f;
-      const tip=point(pine?base+.045:.565+.023*i,spread*.64,a);
-      if(!pine && i<7)branch(point(base),tip,.0065,.002);
-      const root=pine||i>=7?point(base):point(base).lerp(tip,.66);
-      const top=point(pine?base+.18:.84+.16*f+.043*Math.sin(8*i),spread*1.18,a);
-      const width=pine ? .17-.107*f : .17-.027*f;
-      const lateral=point(.024*Math.sin(a),width,a+1.57+.32*Math.sin(i));
+    // Lower limbs spread laterally. The upper limbs overlap in a
+    // rounded, irregular dome, with inclined fans visible from overhead.
+    for(let i=0;i<13;i++){
+      const a=i*2.39996, f=i/12;
+      const root=point(pine ? .16+.058*i:.255+.019*i);
+      const radius=pine ? .43-.32*f:i<7 ? .40+.046*Math.cos(i*3):i<11 ? .27:.115;
+      const top=point(pine?root.z+.18:i<7 ? .645+.085*Math.sin(7*i):i<11 ? .91+.04*Math.cos(i):1.035,radius,a);
+      const width=pine ? .31-.19*f:.285+.052*Math.sin(5*i);
+      const lateral=point(.045*Math.sin(a),width,a+1.57+.20*Math.sin(i));
       for(const [x,y] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]){
         const p=(y?top:root).clone().addScaledVector(lateral,2*x-1);
         pos.push(p.x,p.y,p.z);uv.push(x,y);
-        const n=new THREE.Vector3(p.x,p.y,.045+y*.13).normalize();
+        const n=new THREE.Vector3(p.x,p.y,p.z-.47).normalize();
         norm.push(n.x,n.y,n.z);
       }
     }
@@ -2867,7 +2886,7 @@ function treeGeometries(){
     return g;
   }
   const leafy=sprays(false),conifer=sprays(true);
-  return {trunk:mergeGeos(limbs),leafy,conifer};
+  return {trunk,leafy,conifer};
 }
 // sway: the top of the tree moves with the wind, each tree in its own rhythm.
 // snow: lies on the upward faces of the crowns (white on top, some on the sides)
@@ -2887,7 +2906,7 @@ function swayMaterial(color, crown){
         float focal=length(vec3(projectionMatrix[0].y,projectionMatrix[1].y,projectionMatrix[2].y));
         float height=.5*focal*instanceMatrix[2].z/max(.00001,pivot.w);
         float centre=1.-smoothstep(.48,1.23,abs(pivot.x)/max(.00001,pivot.w));
-        vCover=1.-uClearView*centre*smoothstep(.28,.55,height);
+        vCover=1.-uClearView*centre*smoothstep(.38,.62,height);
 
         vec2 c0 = normalize(instanceMatrix[0].xy), c1 = normalize(instanceMatrix[1].xy);
         float ph = atan(c0.y, c0.x)*3.0;
@@ -2914,7 +2933,7 @@ function buildTreeMeshes(L){
     const m = new THREE.InstancedMesh(geo, mat, cap);
     m.frustumCulled = false; m.renderOrder = order; m.count = 0; m.visible = false; L.scene.add(m); return m;
   };
-  const T = {trunk:make(g.trunk, swayMaterial(0x6b4a33, false), 8),
+  const T = {trunk:make(g.trunk, swayMaterial(0x594a40, false), 8),
              leafy:make(g.leafy, swayMaterial(0xffffff, leaf), 8),
              conifer:make(g.conifer, swayMaterial(0xffffff, leaf), 8)};
   for (const k of ["leafy", "conifer"]) T[k].instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3);
@@ -3420,7 +3439,7 @@ function addMapLayers(){
   }
   // where the aerial photos show grass and plants (scripts/build_green.py): right on the bare ground, below the map's own parks
   if (hasVector && !rasterBase && !useStyle3D && !map.getSource("green")){
-    map.addSource("green", {type:"raster", tiles:[new URL("green/", location.href).href + "{z}/{x}/{y}.png"], tileSize:512, minzoom:14, maxzoom:15, bounds:[12.233, 51.235, 12.546, 51.452], attribution:"GeoSN · Stadt Leipzig LoD2, dl-de/by-2-0"});
+    map.addSource("green", {type:"raster", tiles:[new URL("green/", location.href).href + "{z}/{x}/{y}.png"], tileSize:512, minzoom:14, maxzoom:15, bounds:[12.233, 51.235, 12.546, 51.452], attribution:"GeoSN · Stadt Leipzig LoD2 + Baumkataster, dl-de/by-2-0"});
     map.addLayer({id:"green", type:"raster", source:"green", minzoom:13.5, paint:{"raster-fade-duration":200, "raster-opacity":["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.95]}},
                  base.find(l => l.type !== "background" && l.type !== "raster" && l["source-layer"])?.id);
   }
@@ -5382,6 +5401,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="search.js"></script>
 <script src="survey.js"></script>
 <script src="rail-detail.js"></script>
+<script src="signals.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
 <script src="landmarks3d.js"></script>

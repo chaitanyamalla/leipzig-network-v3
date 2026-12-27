@@ -21,9 +21,13 @@
     nord:[12.40096,51.36416,18.3,64,120], mdr:[12.3868,51.3208,18.4,58,-114],
     leutzsch:[12.3038,51.35393,17.9,59,-60], zeppelin:[12.3473,51.3397,18.1,62,-55],
     lindenau:[12.32153,51.33377,18,63,45],portal:[12.38703,51.35095,18.75,61,-140],
+    ring:[12.38302,51.34255,19.45,68,17],
+    crossing:[12.38328,51.34288,20.65,68,18],
+    augustus:[12.38205,51.33936,19.7,68,-163],
+    cycle:[12.38035,51.34415,19.65,50,-58],
     region:[12.387,51.34,10.1,0,0]
   };
-  const names={centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['Leipzig region','Leipzig & Umland']};
+  const names={crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['Leipzig region','Leipzig & Umland']};
   for(const [id,[lng,lat,zoom,pitch,bearing]] of Object.entries(locations)){
     CAMERAS[id]={center:[lng,lat],zoom,pitch,bearing};
     if(id!=="centre")$("camera").add(new Option(id,id),id==="skyline"?1:undefined);
@@ -178,9 +182,15 @@
     try{localStorage.setItem("netz3.photos",JSON.stringify([...collected]))}catch{}
     $("phNote").textContent=tr("Postcard collected","Postkarte gesammelt")+" · "+collected.size+"/"+SIGHTS.length;
   };
+  function views(label,keys){
+    return '<h3>'+label+'</h3><div class="places3">'+keys.map(k=>btn(names[k][LANG==="de"?1:0]||names[k][0],()=>{
+      close();$("camera").value=k;$("camera").dispatchEvent(new Event("change"));
+    })).join("")+'</div>';
+  }
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
-      '<h3>'+tr("Tracks & crossings","Gleise & Brücken")+'</h3><div class="places3">'+['nord','leutzsch','mdr','zeppelin','portal','region'].map(k=>btn(names[k][LANG==="de"?1:0]||names[k][0],()=>{close();$("camera").value=k;$("camera").dispatchEvent(new Event("change"))})).join("")+'</div>'+
+      views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
+      views(tr("Streets","Straßen"),["ring","crossing","augustus","cycle"])+
       '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Choose a sight, then take a photo nearby. Your collection stays on this device.","Wähle ein Ziel und fotografiere es vor Ort. Die Sammlung bleibt auf diesem Gerät.")+'</p>'+
       SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("");
   }
