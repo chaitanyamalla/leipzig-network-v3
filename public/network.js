@@ -25,13 +25,15 @@
     crossing:[12.38328,51.34288,20.65,68,18],
     augustus:[12.38205,51.33936,19.7,68,-163],
     cycle:[12.38035,51.34415,19.65,50,-58],
+    monument:[12.4120334,51.312975,16.59,54,130.1],
+    terrace:[12.412638,51.3126567,18.64,53,106],
     messe:[12.389341,51.396269,19.65,60,41],
     lift:[12.303924,51.354508,20.05,57,38],
     walkway:[12.47905,51.34399,19.7,51,-42],
     ramp:[12.380978,51.343706,20.45,54,33],
     region:[12.387,51.34,overviewZoom(),0,0]
   };
-  const names={messe:['Platforms · Messe','Bahnsteige · Messe'],lift:['Lift · Leutzsch','Aufzug · Leutzsch'],walkway:['Footbridge · Engelsdorf','Fußbrücke · Engelsdorf'],ramp:['Tram ramp · Hbf','Rampe · Hbf'],crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['City limits','Stadtgrenze']};
+  const names={monument:['Monument & pool','Völki & Wasserbecken'],terrace:['Entrance steps','Haupttreppe'],messe:['Platforms · Messe','Bahnsteige · Messe'],lift:['Lift · Leutzsch','Aufzug · Leutzsch'],walkway:['Footbridge · Engelsdorf','Fußbrücke · Engelsdorf'],ramp:['Tram ramp · Hbf','Rampe · Hbf'],crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['City limits','Stadtgrenze']};
   for(const [id,[lng,lat,zoom,pitch,bearing]] of Object.entries(locations)){
     CAMERAS[id]={center:[lng,lat],zoom,pitch,bearing};
     if(id!=="centre")$("camera").add(new Option(id,id),id==="skyline"?1:undefined);
@@ -211,6 +213,7 @@
     const m=Math.max(24,size), width=map.getCanvas().clientWidth,height=map.getCanvas().clientHeight;
     const zoom=Math.min(20.3,Math.max(14.2,Math.log2(48900*Math.min(width*.68,height*(id==="w36232476"||id==="w40860490"?.46:.57))/m)));
     const camera={center:[x,y],zoom,pitch:cat==='park'?39:56,bearing:({w36232476:13,w40860490:6,w36232486:-30,w239961680:-139})[id]??-26};
+    if(id==="volki")Object.assign(camera,CAMERAS.monument);
     if(animate)map.flyTo({...camera,duration:1450});else map.jumpTo(camera);
     const select=$("camera");
     $("sightOption")?.remove();
@@ -261,6 +264,7 @@
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
       '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
       views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
+      views("Völkerschlachtdenkmal",["monument","terrace"])+
       views(tr("Station access · estimated","Zugänge · geschätzt"),["ramp","lift","walkway","messe"])+
       views(tr("Streets","Straßen"),["ring","crossing","augustus","cycle"])+
       '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Choose a sight, then take a photo nearby. Your collection stays on this device.","Wähle ein Ziel und fotografiere es vor Ort. Die Sammlung bleibt auf diesem Gerät.")+'</p>'+

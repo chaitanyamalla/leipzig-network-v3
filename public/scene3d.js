@@ -50,6 +50,13 @@ function openWater(poly){
 function waterGeometry(){
   const G = WATER.G, top = [], wall = [], foam = [], kind = [], shore = [], shoreK = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
   const feats = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}), areas = [];
+  // A single, unsimplified stencil matches the coping at every tile zoom.
+  const poolReady=typeof GARDEN!=="undefined"&&GARDEN.grid;
+  if(poolReady){
+    const pool=GARDEN.ways.pool.slice(0,-1).map(p=>mercLocal(G,...GARDEN.ll(...p)));
+    for(const t of THREE.ShapeUtils.triangulateShape(pool.map(p=>new THREE.Vector2(...p)),[]))
+      for(const i of t)top.push(...pool[i],0);
+  }
   for (const f of feats) if (f.properties?.brunnel !== "tunnel" && f.properties?.class !== "swimming_pool") for (const poly of polysOf(f.geometry).map(openWater)) if (poly[0]?.length > 3){
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of poly[0]){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } areas.push([x0, x1, y0, y1, poly]); }
   const wet = (lon, lat) => areas.some(a => lon > a[0] && lon < a[1] && lat > a[2] && lat < a[3] && inRings(lon, lat, a[4]));        // where two waters meet there is no bank
@@ -57,6 +64,10 @@ function waterGeometry(){
     if (f.properties?.brunnel === "tunnel" || f.properties?.class === "swimming_pool") continue;
     for (const poly of polysOf(f.geometry).map(openWater)){
       if (!poly[0] || poly[0].length < 4) continue;
+      if(poolReady&&poly[0].some(p=>{
+        const q=GARDEN.local(...p);
+        return q&&Math.abs(q[0])<43&&q[1]>74&&q[1]<239;
+      }))continue;
       const key = poly[0][0].join() + "," + poly[0].length + "," + poly[0][1].join();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -152,7 +163,7 @@ const waterLayer = {
   id:"water-3d", type:"custom", renderingMode:"2d",
   onAdd(m, gl){
     this.camera = new THREE.Camera(); this.scene = new THREE.Scene();
-    const U = this.u = {uT:{value:0}, uOff:{value:new THREE.Vector2()}, uCam:{value:new THREE.Vector3(0, 0, 500)}, uSun:{value:new THREE.Vector3(0, 0, 1)},
+    const U = this.u = {uMemorial:{value:new THREE.Vector2()},uT:{value:0}, uOff:{value:new THREE.Vector2()}, uCam:{value:new THREE.Vector3(0, 0, 500)}, uSun:{value:new THREE.Vector3(0, 0, 1)},
       uSunC:{value:new THREE.Color()}, uDeep:{value:new THREE.Color()}, uSky:{value:new THREE.Color()}, uHor:{value:new THREE.Color()},
       uBank:{value:new THREE.Color()}, uIce:{value:0}, uZ:{value:-WATER.depth}};
     const base = {depthTest:false, depthWrite:false, stencilWrite:true, stencilRef:1, stencilFunc:THREE.EqualStencilFunc};
@@ -163,7 +174,7 @@ const waterLayer = {
       stencilWrite:true, stencilRef:1, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}));
     this.surf = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, 1), new THREE.ShaderMaterial({...base, uniforms:U, vertexShader:vs, fragmentShader:`
       varying vec3 vP;
-      uniform float uT, uIce; uniform vec2 uOff; uniform vec3 uCam, uSun, uSunC, uDeep, uSky, uHor;
+      uniform float uT, uIce; uniform vec2 uOff,uMemorial; uniform vec3 uCam, uSun, uSunC, uDeep, uSky, uHor;
       ${WATER_NOISE}
       void main(){
         vec2 p = vP.xy + uOff;
@@ -178,6 +189,27 @@ const waterLayer = {
         // the far bank mirrored in the water: a dark, uneven line of trees just above the horizon
         float line = 0.10 + 0.16*wn(vec2(atan(R.y, R.x)*9.0, 3.0)) + 0.05*wn(vec2(atan(R.y, R.x)*41.0, 7.0));
         sky = mix(sky, uDeep*0.45 + uHor*vec3(0.10, 0.15, 0.08), (1.0 - smoothstep(line*0.55, line, R.z))*0.62);
+        // View-dependent reflection of the stone tiers. Trace the reflected
+        // direction in the local monument frame, without a second city pass.
+        vec2 lateral=vec2(.644124,.764921),axis=vec2(-lateral.y,lateral.x);
+        vec2 delta=vP.xy-uMemorial;
+        vec2 site=vec2(dot(delta,lateral)+2.1,dot(delta,axis));
+        if(site.y>75.0 && site.y<239.0 && abs(site.x)<42.0){
+          vec3 ray=reflect(-V,normalize(vec3(-g*.13,1.0)));
+          float forward=-dot(ray.xy,axis);
+          if(forward>.12 && ray.z>0.0){
+            vec2 slope=vec2(dot(ray.xy,lateral),ray.z)/forward;
+            vec2 p1=vec2(site.x,-.55)+slope*(site.y-34.0);
+            vec2 p2=vec2(site.x,-.55)+slope*(site.y-21.0);
+            vec2 p3=vec2(site.x,-.55)+slope*(site.y-15.0);
+            float width=17.8-smoothstep(82.0,97.0,p3.y)*13.0;
+            float body=max((1.0-smoothstep(33.,36.,abs(p1.x)))*(1.0-smoothstep(30.,32.,p1.y)),
+                      max((1.0-smoothstep(20.,22.,abs(p2.x)))*(1.0-smoothstep(59.,61.,p2.y)),
+                          (1.0-smoothstep(width-1.,width+1.,abs(p3.x)))*(1.0-smoothstep(95.,97.,p3.y))));
+            vec3 stone=uHor*vec3(.46,.395,.33)*(.85+.17*h);
+            sky=mix(sky,stone,body*.88);
+          }
+        }
         float broad = wn(p*0.018 + uT*0.01);                       // calm and ruffled areas
         vec3 c = mix(uDeep, uDeep*vec3(1.10, 1.02, 0.78), wn(p*0.006 + 9.0))*(0.86 + 0.28*broad + 0.30*(h - 0.5)*fade);
         c = mix(c, sky, F*0.85);
@@ -250,6 +282,8 @@ const waterLayer = {
     U.uCam.value.set(-Math.sin(b)*Math.sin(p)*d, -Math.cos(b)*Math.sin(p)*d, Math.cos(p)*d);
     if (POV.on) U.uCam.value.set(...this.pv);
     U.uOff.value.set(-gx, -gy);
+    const monument=mercOrigin(12.413317,51.312324);
+    U.uMemorial.value.set((monument.x-o.x)/m0,(o.y-monument.y)/m0);
     U.uT.value = (now/1000) % 3600;
     const a = atm.az*Math.PI/180, e = Math.max(atm.alt, 6)*Math.PI/180, day = atm.day, gold = atm.golden, wet = atm.wet || 0;
     U.uSun.value.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));

@@ -70,6 +70,10 @@ function exCamera(dt, view){
   if (back < 40) for (let d = 0.8; d < back; d += 0.5){
     const x = (EX.lon - COL.lon0)*COL.kx - Math.sin(b)*d, y = (EX.lat - COL.lat0)*COL.ky - Math.cos(b)*d;
     if (zb < -1 && zb + head + d*Math.tan(elev) < 0.5 && !inOpening(EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1]) && !(shaft && inPassage(shaft, EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1]))){ back = Math.max(shaft ? 1 : 3, d - 0.6); break; }      // the wall of an underpass
+    const bank=gardenLevel(EX.lon-Math.sin(b)*d/k[0],EX.lat-Math.cos(b)*d/k[1]);
+    if(bank!==null&&bank+.38>zb+head+d*Math.tan(elev)){
+      back=Math.max(.85,d-.6);break;
+    }
     if (hitBuilding(x, y, 0.25)){ back = Math.max(EX.mode === "walk" ? 2 : 5, d - 0.4); break; }
   }
   CAMX.back = CAMX.back === undefined || back < CAMX.back ? back : CAMX.back + (back - CAMX.back)*Math.min(1, dt*3);
@@ -84,7 +88,7 @@ function exCamera(dt, view){
 /* ---------------- sights: places to walk to, each with a bench that looks at them ---------------- */
 // [id, name, German name, icon, lon, lat of what you see, where you stand: metres east/north of it]
 const SIGHTS = [
-  ["volki", "Battle of the Nations Monument", "Völkerschlachtdenkmal", "🗿", 12.413317, 51.312324, -92, 101],
+  ["volki", "Battle of the Nations Monument", "Völkerschlachtdenkmal", "🗿", 12.413317, 51.312324, -187, 153],
   ["hbf", "Main station", "Hauptbahnhof", "🚉", 12.381883, 51.345429, -76, -132],
   ["altesrathaus", "Market & Old Town Hall", "Markt & Altes Rathaus", "🏛️", 12.375345, 51.340378, -45, 0],
   ["mende", "Augustusplatz & Mende fountain", "Augustusplatz & Mendebrunnen", "⛲", 12.38062, 51.33836, 6, 32],
@@ -123,7 +127,7 @@ function placeExplore(L, o, m0){                 // called by the vehicle layer:
   let n = 0; const [m, q, v, s, ax] = L.bT;
   if (map.getZoom() >= 16) for (const S of SIGHTS) for (const b of S.benches || []){
     const g = b.G || (b.G = mercOrigin(b.lon, b.lat)), k = g.m/m0; if (n >= 60) break;
-    L.bench.setMatrixAt(n++, m.compose(v.set((g.x - o.x)/m0, -(g.y - o.y)/m0, 0.10), q.setFromAxisAngle(ax, Math.PI/2 - b.brg*Math.PI/180), s.set(k, k, k)));
+    L.bench.setMatrixAt(n++, m.compose(v.set((g.x - o.x)/m0, -(g.y - o.y)/m0, (gardenLevel(b.lon,b.lat)??.10)*k), q.setFromAxisAngle(ax, Math.PI/2 - b.brg*Math.PI/180), s.set(k, k, k)));
   }
   L.bench.count = n; L.bench.instanceMatrix.needsUpdate = true;
   placeInterior(L, o, m0);

@@ -438,6 +438,7 @@
     #fbMap svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
   }
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
+body.garden-close .landmark.monument-pin{display:none}
 </style>
 <link rel="stylesheet" href="network.css">
 </head>
@@ -1074,6 +1075,10 @@ const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
+  // Superseded site mesh from build_hill.py. Identify the two records
+  // before delta decoding, without removing banks elsewhere in the city.
+  d.items=d.items.filter(it=>!(it.b===11&&((it.c==="hill"&&it.q[0]===12414357&&it.q[1]===51311101)||
+    (it.c==="bank"&&it.q[0]===12412085&&it.q[1]===51313886))));
   brDecode(d.items); BRIDGES.items = d.items; brIndex(); if (typeof WATER !== "undefined") WATER.dirty = true; TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
@@ -1151,10 +1156,11 @@ function bridgeZ(lon, lat, brgDeg, kind, all){             // all: a list that t
 const inOpening = (lon, lat, pad = 0) => { const g = d => { const z = groundZ(lon + d[0]/C_KX, lat + d[1]/C_KY); return z !== null && z < -0.02; };
   return g([0, 0]) || pad > 0 && [[pad, 0], [-pad, 0], [0, pad], [0, -pad]].some(g); };
 // the raised banks and the mound of the Völkerschlachtdenkmal
-const hillZ = (lon, lat) => Math.abs(lon - 12.4122) < 0.0042 && Math.abs(lat - 51.3130) < 0.0026 && BRIDGES.O ? triZ(11, lon, lat) || 0 : 0;
+const gardenLevel=(lon,lat)=>typeof GARDEN==="undefined"?null:GARDEN.at(lon,lat);
+const hillZ=(lon,lat)=>gardenLevel(lon,lat)??0;
 const onSlab = (lon, lat) => triZ(7, lon, lat) !== null;       // on the street-level slab over a cutting?
 // height of the shaped ground (floor of a cutting, slope, embankment) here; null: plain street level
-const groundZ = (lon, lat) => triZ(11, lon, lat);
+const groundZ = (lon, lat) => gardenLevel(lon,lat)??triZ(11, lon, lat);
 function triZ(b, lon, lat, all){                     // all: a list that takes every level found here (tracks can lie above each other)
   if (!BRIDGES.O) return null;
   const T3 = BRIDGES.tris || (BRIDGES.tris = {}), S = 24;
@@ -1182,6 +1188,8 @@ function triZ(b, lon, lat, all){                     // all: a list that takes e
 }
 // the level a person or car stands on: street, bridge, or the floor of a cutting. was: the height a moment ago (null: just arrived)
 function exGround(lon, lat, hdg, was){
+  const garden=gardenLevel(lon,lat);
+  if(garden!==null)return garden;
   if (!BRIDGES.O) return 0;
   const [x, y] = brXY(lon, lat), L = []; triZ(11, lon, lat, L); if (!L.length) L.push(0); if (onSlab(lon, lat)) L.push(0.04);
   const pedestrian=EX.mode==="walk";
@@ -1908,6 +1916,8 @@ function buildColliders(){
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const [x, y] of rings[0]){ x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       if (x1 < -R || x0 > R || y1 < -R || y0 > R || smallRoof(poly[0])) continue;
+      // The map footprint includes the open podium and staircases.
+      if(GARDEN.grid&&inRing(GARDEN.lon,GARDEN.lat,poly[0]))continue;
       const id = COL.polys.push({rings, x0, y0, x1, y1}) - 1;
       for (let cx = Math.floor(x0/C); cx <= Math.floor(x1/C); cx++)
         for (let cy = Math.floor(y0/C); cy <= Math.floor(y1/C); cy++){
@@ -1969,6 +1979,7 @@ function exCircles(lon, lat, heading){
 function exBlocked(lon, lat, heading){
   for (const [lo, la, r] of exCircles(lon, lat, heading)){
 
+    if (GARDEN.blocked(lo,la,r))return true;
     if (hitBuilding((lo - COL.lon0)*COL.kx, (la - COL.lat0)*COL.ky, r)) return true;
     if (!(EX.z < -2.5) && hitVehicle(lo, la, r)) return true;
   }
@@ -2206,6 +2217,14 @@ function startExplore(mode){
   repaint();
 }
 function freeSpot(){                       // nearest free ground (start, or after changing vehicle)
+  if(GARDEN.blocked(EX.lon,EX.lat,.36)){
+    const [x,y]=GARDEN.xy(EX.lon,EX.lat);
+    if(Math.abs(x)<50&&y>74){
+      const side=x<0?-1:1,edge=side*(33.6+.062*(y-76))-.8;
+      const pt=y<88?[x,74.55]:y>221?[Math.max(-29,Math.min(29,x)),240]:[edge,y];
+      [EX.lon,EX.lat]=GARDEN.ll(...pt);
+    }else [EX.lon,EX.lat]=GARDEN.ll(0,54);
+  }
   if (!exBlocked(EX.lon, EX.lat, EX.heading)) return;
   const [kx, ky] = exK(EX.lat);
   for (let r = 1; r <= 120; r += 1.5)
@@ -3718,6 +3737,7 @@ function updateLandmarks(){
 
     const el = document.createElement("div");
     el.className = "landmark";
+    if(name==="Völkerschlachtdenkmal")el.classList.add("monument-pin");
     el.innerHTML = `<span class="name">${name}</span><span class="pin"></span>`;
     landmarkMarkers.push(new maplibregl.Marker({element:el}).setLngLat([lon,lat]).addTo(map));
   }
@@ -3728,7 +3748,12 @@ function setBaseStyle(name){
   map.setStyle(styleFor(name, false), {diff:false});   // full reload, so our own layers get re-added
 }
 
-map.on("zoom", () => document.body.classList.toggle("zoomed-out", map.getZoom() < 12.6));
+function scalePins(){
+  document.body.classList.toggle("zoomed-out",map.getZoom()<12.6);
+  document.body.classList.toggle("garden-close",map.getZoom()>=16.3);
+}
+map.on("zoom",scalePins);
+scalePins();
 // 3D tilt only when zoomed in: flat below z12, full tilt from z14.
 const maxPitchAt = z => typeof POV !== "undefined" && POV.on ? 85 : z <= 12 ? 0 : z >= 14 ? 72 : (z - 12)/2*72;
 let autoTilted = false;
@@ -5526,6 +5551,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="signals.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
+<script src="monument.js"></script>
 <script src="landmarks3d.js"></script>
 <script src="models3d.js"></script>
 <script src="cab.js"></script>

@@ -1134,6 +1134,7 @@ function buildChunkStreets(list, G, near, key){
     }
   }
   for (const r of list){
+    if(r.kind==="path"&&r.ln.every(p=>GARDEN.owns(p[0],p[1])))continue;
     const pts = (r.done ? r.ln.map(p => [p[0], p[1], 0, 1]) : streetHeights(r.ln, r.kind)).map(toLocal), hw = r.w/2;
     let len = 0; for (let i = 0; i + 1 < pts.length; i++) len += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
     total = len;

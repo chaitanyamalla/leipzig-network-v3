@@ -41,6 +41,22 @@ The signal placement combines stop lines, mapped crossings and nearby OpenStreet
 
 The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 
+## Völkerschlachtdenkmal and See der Tränen
+
+[Monument and pool](https://leipzig-network-v3.vercel.app/?view=monument) · [Entrance stairs](https://leipzig-network-v3.vercel.app/?view=terrace)
+
+![Entrance court, stairs and reflecting pool](docs/monument-terrace.jpg)
+
+Walk up from the pool to the entrance and turn left or right to climb to the upper terrace. The Völkerschlachtdenkmal postcard starts on the opposite bank. The water shader approximates the silhouette of the stone tiers. The relief at the entrance, stair widths, handrails and individual paving details are artistic reconstructions.
+
+The garden uses two [GeoSN DGM1 elevation tiles](https://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html), modified under dl-de/by-2-0, and OpenStreetMap path geometry and step counts. The renderer samples a smoothed 2 m grid with a local datum of 141 m. It fits the court and terrace to the measured levels and blends the edges into the flat city. See also the [monument association’s account of the main staircase, pool and Linden stairs](https://www.voelkerschlachtdenkmal.de/index.php/p1).
+
+To rebuild, install Pillow in addition to the Python dependencies below and obtain the two DGM1 ZIP files from [Saxony’s download catalogue](https://www.geodaten.sachsen.de/batch-download-4719.html). The compiler writes the garden grid and path outlines.
+
+```sh
+python3 scripts/monument.py dgm1_33318_5686_2_sn_tiff.zip Leipzig.osm.pbf dgm1_33318_5688_2_sn_tiff.zip
+```
+
 ## Architectural coverage and station access
 
 ![Gohliser Schlösschen in the replay](docs/gohlis.jpg)
@@ -97,6 +113,7 @@ node tests/browser.cjs
 node tests/crossings.cjs
 node tests/roads.cjs
 node tests/leipzig.cjs
+node tests/monument.cjs
 ```
 
 The route check measures joins and distance to the nearest mapped rail every four metres across distinct tram and S-Bahn sections. A nearby rail could be the wrong parallel track. The geometry test checks platform triangles and horizontal clearances, street rings and building tile indices. The browser test requires Chrome and a running server. Set URL to run against a deployment and SHOTS to an existing directory for screenshots.

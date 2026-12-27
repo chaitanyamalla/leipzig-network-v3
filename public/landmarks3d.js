@@ -391,28 +391,28 @@ const BUILD = {
   volki(K, L){
     // Monument to the Battle of the Nations: 91 m of dark granite porphyry
     const s = H("#a89d8d"), s2 = H("#b5aa99"), dk = H("#5b534a"), top = H("#b8ae9e");
-    partBody(K, {p:L.b.p, h:6}, {wall:"#aea493", roof:"#a49e90", sid:7});
-    const A = 47*Math.PI/180;                                                        // the front looks north-west over the lake
-    K.at(-1, -2, A);
+    const A=GARDEN.angle;
+    K.at(-2.1*GARDEN.c,-2.1*GARDEN.s,A);
     const sq = (w0, w1, z0, z1, col) => { const r = (w, z) => [[-w/2, -w/2, z], [w/2, -w/2, z], [w/2, w/2, z], [-w/2, w/2, z]], a = r(w0, z0), b = r(w1, z1);
       for (let i = 0; i < 4; i++){ const j = (i + 1) % 4; K.quad(a[i], a[j], b[j], b[i], col, [[0, z0, z1, 1.28], [w0, z0, z1, 1.28], [w1, z1, z1, 1.28], [0, z1, z1, 1.28]]); }
       K.quad(b[0], b[1], b[2], b[3], top); };
     sq(72, 70, 6, 10, s2); sq(66, 60, 10, 26, s); sq(54, 47, 26, 30, s2); sq(46, 41, 30, 52, s); sq(43, 43, 52, 54, s2); sq(37, 34, 54, 62, s);
     for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]){ K.box(x*30, y*30, 10, 10, 6, 21, s2); K.box(x*30, y*30, 7, 7, 21, 25, s); K.box(x*20, y*20, 7, 7, 30, 48, s2); }
     for (let k = 0; k < 4; k++){
-      K.at(-1 - 0, -2, A + k*Math.PI/2);
+      K.at(-2.1*GARDEN.c,-2.1*GARDEN.s,A+k*Math.PI/2);
       K.arch(0, -21.6, [1, 0], 17, 31, 49, dk, 0.9, H("#beb3a2"));                      // the great round-arched windows
       for (let i = -2; i <= 2; i++) K.box(i*3.4, -22.6, 0.9, 0.8, 31, 47 - Math.abs(i)*2.6, s2);
       for (let i = -3; i <= 3; i++) K.arch(i*4.6, -17.6, [1, 0], 2.2, 55, 60.5, dk, 0.35);
     }
-    K.at(-1, -2, A);
+    K.at(-2.1*GARDEN.c,-2.1*GARDEN.s,A);
     // the front: archangel Michael between two wide stairs
-    K.box(0, 33.5, 26, 7, 6, 20, s2); K.arch(0, 37.2, [-1, 0], 15, 7, 19, dk, 0.1); K.figure(0, 38.4, 6, 12.5, H("#bdb2a1"));
-    for (const x of [-1, 1]) for (let i = 0; i < 9; i++) K.box(x*(18 + 0.2*i), 45 - i*2, 9, 2.1, 6 - 0, 6.6 + i*0.95, H("#a19a8c"));
+    GARDEN.portal(K);
     // twelve guardians of freedom around the drum, and the stepped dome
     K.lathe(0, 0, [[15.5, 62], [15.5, 75], [16.6, 75], [16.6, 77]], 24, s, 0);
     for (let i = 0; i < 12; i++){ const w = (i + 0.5)/12*2*Math.PI; K.figure(Math.cos(w)*17, Math.sin(w)*17, 62, 12.6, H("#c0b5a4")); }
     K.lathe(0, 0, [[18.4, 75], [18.4, 78], [16.5, 78], [16.2, 81], [14.4, 81], [13.8, 84], [11.6, 84], [10.6, 86.6], [8, 86.6], [6.8, 88.6], [5, 88.6], [5, 91], [0, 91]], 28, top);
+    if(GARDEN.grid)GARDEN.build(K);
+    else K.box(0,0,85,85,0,6,s,7);
     K.at(0, 0);
   },
   thomas(K, L){
@@ -651,13 +651,13 @@ function placeLandmarks(layer, o, m0){
   if (!LANDS.ready) return;
   const on = map.getZoom() >= 14; let built = false;
   for (const [k, L] of Object.entries(LANDS.data)){
-    if (!BUILD[k]) continue;
+    if (!BUILD[k] || (k==="volki"&&!GARDEN.grid&&!GARDEN.failed)) continue;
     let M = LANDS.meshes.get(k); L.G = L.G || mercOrigin(...L.o);
     const x = (L.G.x - o.x)/m0, y = -(L.G.y - o.y)/m0, near = on && x*x + y*y < 4500*4500;
     if (near && !M && !built){
       const K = new Kit(); built = true;                                           // one per frame
       try { BUILD[k](K, L); } catch (e){ console.warn("landmark " + k, e); }
-      M = new THREE.Mesh(K.geometry(), layer.mat); if(K.dial)stationClock(M,K.dial); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
+      M = new THREE.Mesh(K.geometry(), layer.mat); if(K.dial)stationClock(M,K.dial); if(k==="volki"&&GARDEN.grid)M.add(GARDEN.groundMesh()); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
       map.triggerRepaint();
     }
     if (!M) continue;
@@ -667,6 +667,6 @@ function placeLandmarks(layer, o, m0){
       M.hands[0].rotation.z=-Math.PI*2*(state.t%43200)/43200;
       M.hands[1].rotation.z=-Math.PI*2*(state.t%3600)/3600;
     }
-    const s = L.G.m/m0; M.matrix.makeScale(s, s, s).setPosition(x, y, (k === "volki" && typeof BRIDGES !== "undefined" && BRIDGES.O ? 4.8 : 0)*s);       // the monument stands on its mound
+    const s = L.G.m/m0; M.matrix.makeScale(s,s,s).setPosition(x,y,0);
   }
 }
