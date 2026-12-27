@@ -25,13 +25,21 @@
     crossing:[12.38328,51.34288,20.65,68,18],
     augustus:[12.38205,51.33936,19.7,68,-163],
     cycle:[12.38035,51.34415,19.65,50,-58],
-    region:[12.387,51.34,10.1,0,0]
+    messe:[12.389341,51.396269,19.65,60,41],
+    lift:[12.303924,51.354508,20.05,57,38],
+    walkway:[12.47905,51.34399,19.7,51,-42],
+    ramp:[12.380978,51.343706,20.45,54,33],
+    region:[12.387,51.34,overviewZoom(),0,0]
   };
-  const names={crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['Leipzig region','Leipzig & Umland']};
+  const names={messe:['Platforms · Messe','Bahnsteige · Messe'],lift:['Lift · Leutzsch','Aufzug · Leutzsch'],walkway:['Footbridge · Engelsdorf','Fußbrücke · Engelsdorf'],ramp:['Tram ramp · Hbf','Rampe · Hbf'],crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['City limits','Stadtgrenze']};
   for(const [id,[lng,lat,zoom,pitch,bearing]] of Object.entries(locations)){
     CAMERAS[id]={center:[lng,lat],zoom,pitch,bearing};
     if(id!=="centre")$("camera").add(new Option(id,id),id==="skyline"?1:undefined);
   }
+  map.on("resize",()=>{
+    CAMERAS.region.zoom=overviewZoom();
+    if(map.getMinZoom()!==CAMERAS.region.zoom) map.setMinZoom(CAMERAS.region.zoom);
+  });
   // Link directly to a named view without accepting arbitrary coordinates.
   const view=new URLSearchParams(location.search).get("view");
   if(view&&Object.hasOwn(CAMERAS,view)&&!window.__lnrResume){
@@ -40,6 +48,8 @@
   }
   $("camera").addEventListener("change",()=>{
     const url=new URL(location.href);
+    if($("camera").value==="sight")return;
+    url.searchParams.delete("sight");
     url.searchParams.set("view",$("camera").value);
     history.replaceState(history.state,"",url);
   });
@@ -187,9 +197,71 @@
       close();$("camera").value=k;$("camera").dispatchEvent(new Event("change"));
     })).join("")+'</div>';
   }
+  const groups={
+    all:['All places','Alle Orte'],icon:['Landmarks','Wahrzeichen'],culture:['Museums & culture','Museen & Kultur'],
+    palace:['Castles & estates','Schlösser & Gutshöfe'],faith:['Sacred buildings','Sakralbauten'],
+    history:['Heritage','Baugeschichte'],tower:['Towers','Türme'],art:['Art & memorials','Kunst & Denkmäler'],
+    park:['Parks & gardens','Parks & Gärten'],water:['Fountains','Brunnen'],sight:['Attractions','Sehenswürdigkeiten']
+  };
+  const quality={custom:['Custom model','Einzelmodell'],survey:['Surveyed building','Vermessener Baukörper'],
+    study:['Approximation','Näherungsmodell'],location:['Location only','Nur Standort']};
+  const highlight=['w36232476','w40860490','w36232486','w239961680','w135015864','w32459480','w46922876','w191703248','n266385406','n266385844'];
+  function showPlace([id,title,cat,x,y,size,kind],animate){
+    if(animate){close();deselect()}
+    const m=Math.max(24,size), width=map.getCanvas().clientWidth,height=map.getCanvas().clientHeight;
+    const zoom=Math.min(20.3,Math.max(14.2,Math.log2(48900*Math.min(width*.68,height*(id==="w36232476"||id==="w40860490"?.46:.57))/m)));
+    const camera={center:[x,y],zoom,pitch:cat==='park'?39:56,bearing:({w36232476:13,w40860490:6,w36232486:-30,w239961680:-139})[id]??-26};
+    if(animate)map.flyTo({...camera,duration:1450});else map.jumpTo(camera);
+    const select=$("camera");
+    $("sightOption")?.remove();
+    const o=new Option(title,"sight");o.id="sightOption";
+    select.add(o);select.value="sight";CAMERAS.sight=camera;
+    const url=new URL(location.href);
+    url.searchParams.delete("view");url.searchParams.set("sight",id);
+    history.replaceState(history.state,"",url);
+  }
+  const link=new URLSearchParams(location.search).get("sight");
+  ARCH.ready.then(()=>{
+    const p=link&&ARCH.places.find(a=>a[0]===link);
+    if(p&&!view&&!window.__lnrResume)showPlace(p,false);
+    if(page===2&&$("openAtlas"))$("openAtlas").disabled=!ARCH.places.length;
+  });
+  const clean=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replaceAll("ß","ss");
+  function directory(){
+    const body=$("body3");
+    body.innerHTML='<div class="actions3">'+btn(tr("‹ Explore","‹ Entdecken"),render)+'</div><h3>'+tr("Leipzig landmarks","Leipziger Sehenswürdigkeiten")+'</h3>'+
+      '<label>'+tr("Name or address","Name oder Adresse")+'<input type="search" id="atlasQ" placeholder="Peterskirche, Gohlis …"></label>'+
+      '<label>'+tr("Category","Kategorie")+'<select id="atlasCat">'+Object.keys(groups).map(k=>'<option value="'+k+'">'+tr(...groups[k])+'</option>').join("")+'</select></label>'+
+      '<p id="atlasCount" aria-live="polite"></p><div id="atlasList"></div>';
+    pane.scrollTop=0;
+    const q=$("atlasQ"),cat=$("atlasCat"),list=$("atlasList");
+    const rank=p=>highlight.includes(p[0])?highlight.indexOf(p[0])-10:({custom:0,survey:1,study:2,location:3})[p[6]];
+    const items=ARCH.places.slice().sort((a,b)=>rank(a)-rank(b)||a[1].localeCompare(b[1],"de"));
+    let limit=30;
+    function refresh(){
+      const term=clean(q.value.trim());
+      const rows=items.filter(p=>(cat.value==="all"||p[2]===cat.value)&&clean(p[1]).includes(term));
+      $("atlasCount").textContent=rows.length+' '+tr("places · Facade details are estimates.","Orte · Fassadendetails sind geschätzt.");
+      list.replaceChildren();
+      for(const row of rows.slice(0,limit)){
+        const b=document.createElement("button");
+        b.type="button";b.className="atlasPlace";
+        b.innerHTML='<span>'+esc(row[1])+'<small>'+tr(...groups[row[2]])+' · '+tr(...quality[row[6]])+'</small></span>›';
+        b.onclick=()=>showPlace(row,true);list.append(b);
+      }
+      if(limit<rows.length){
+        const more=document.createElement("button");more.textContent=tr("Show more","Mehr anzeigen");
+        more.onclick=()=>{limit+=30;refresh()};list.append(more);
+      }
+    }
+    q.oninput=cat.onchange=()=>{limit=30;refresh()};
+    refresh();
+  }
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
+      '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
       views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
+      views(tr("Station access · estimated","Zugänge · geschätzt"),["ramp","lift","walkway","messe"])+
       views(tr("Streets","Straßen"),["ring","crossing","augustus","cycle"])+
       '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Choose a sight, then take a photo nearby. Your collection stays on this device.","Wähle ein Ziel und fotografiere es vor Ort. Die Sammlung bleibt auf diesem Gerät.")+'</p>'+
       SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("");

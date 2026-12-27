@@ -96,18 +96,31 @@ const SURVEY = {
     }
     return false;
   },
-  emit(key,toLocal,paint){
+  emit(key,toLocal,paint,near,quad){
     if(!this.enabled)return;
+    if(near)ARCH.objectsAt(key,toLocal,quad);
+    const matches=ARCH.solids[key];
+    let ordinal=0;
     for(const s of this.chunks.get(key)||[]){
+      const match=matches?.[ordinal++];
+      const profile=match&&ARCH.surface(match);
       const points=s.pts.map(([x,y,z])=>[...toLocal([x/C_KX,y/C_KY]),z]);
       const seed=hash2(Math.round(s.x0),Math.round(s.y0),73);
-      const h=s.height, sid=h<4?3:h>32?4:h<12?0:1;
-      const wall=cpick(h>32?PAL.office:h<12?PAL.house:PAL.block,seed);
-      const roof=cpick(seed<.25?PAL.slate:PAL.roofT,hash2(Math.round(s.x0),Math.round(s.y1),21));
+      const h=s.height, sid=h<4?3:profile?.sid??(h>32?4:h<12?0:1);
+      if(profile)ARCH.ornament(profile.type,points,h,paint);
+      const wall=profile?.wall||cpick(h>32?PAL.office:h<12?PAL.house:PAL.block,seed);
+      const roof=profile?.roof||cpick(seed<.25?PAL.slate:PAL.roofT,hash2(Math.round(s.x0),Math.round(s.y1),21));
       for(const {kind,idx} of s.faces){
         const col=kind===1?wall:kind===2?cpick(PAL.roofF,seed):roof;
         const origin=points[idx[0]];
-        const uv=p=>kind===1?[Math.hypot(p[0]-origin[0],p[1]-origin[1]),p[2],h,1+sid*.04]:[p[0],p[1],0,kind];
+        const plane=kind===1&&profile&&ARCH.frame(points,idx);
+        let uv=p=>kind===1?[Math.hypot(p[0]-origin[0],p[1]-origin[1]),p[2],h,1+sid*.04]:[p[0],p[1],0,kind];
+        if(plane){
+          const step=sid===5?4.6:sid===6?4:sid===0?3.2:2.7;
+          const scale=step*Math.max(1,Math.round(plane.length/step))/(plane.length||1);
+          uv=p=>[plane.u(p)*scale,p[2],plane.eave,1+sid*.04];
+          if(near)ARCH.relief(plane,profile,wall,quad);
+        }
         for(let i=0;i<idx.length;i+=3){
           const a=points[idx[i]],b=points[idx[i+1]],c=points[idx[i+2]];
           paint(seed,a,b,c,col,uv(a),uv(b),uv(c));

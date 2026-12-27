@@ -344,7 +344,7 @@ function stopList(){
 }
 function fixedStop([_, lon, lat, deg, z, h, rings, shelters, sign, wait]){
   const G = mercOrigin(lon, lat), A = d => d*Math.PI/180, H = z/100 + h/100, at = (x, y) => ({x:G.x + x/100*G.m, y:G.y - y/100*G.m});
-  return {kind:"fixed", ...G, a:A(deg), z:z/100, h:h/100, H, m:G.m, sign:at(...sign), shelters:(/^Hauptbahnhof \(Steig [ABCD]\)/.test(_)?[]:shelters).map(([x, y, d]) => ({...at(x, y), a:A(d)})),
+  return {kind:"fixed", ends:PLACES.ends?.[[Math.round(lon*1e6),Math.round(lat*1e6),deg].join(",")]||0, ...G, a:A(deg), z:z/100, h:h/100, H, m:G.m, sign:at(...sign), shelters:(/^Hauptbahnhof \(Steig [ABCD]\)/.test(_)?[]:shelters).map(([x, y, d]) => ({...at(x, y), a:A(d)})),
           rings:rings.map(r => { const o = []; let x = 0, y = 0; for (let i = 0; i < r.length; i += 2){ x += r[i]; y += r[i+1]; o.push([x/100, y/100]); } return o; }),
           wait:wait.reduce((o, v, i) => { if (i % 2) o[o.length - 1].push(v/100); else o.push([v/100]); return o; }, [])};
 }
@@ -356,16 +356,90 @@ function settleStop(s){
   if (was !== s.x + "" + s.hide) CITYLOOK.s.changed = true;                          // people and parked cars follow
 }
 // all platforms at the stops of trams and buses, one mesh
+// Cut an arbitrary platform triangle at a transverse slope break. Clipping
+// after triangulation preserves concave edges and holes in station islands.
+function splitPlatform(poly,along,t){
+  const sides=[[],[]];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],u=along(a)-t,v=along(b)-t;
+    if(u<=0)sides[0].push(a);
+    if(u>=0)sides[1].push(a);
+    if(u*v<0){
+      const p=a.clone().lerp(b,u/(u-v));
+      for(const row of sides)row.push(p);
+    }
+  }
+  return sides.filter(row=>row.length>=3);
+}
+function stopElevation(s,u){
+  const {lo,hi,run}=s.slope;
+  const f=Math.min(1,s.ends&1?(u-lo)/run:1,s.ends&2?(hi-u)/run:1);
+  return s.z+.03+s.h*Math.max(0,f);
+}
+function platformUnderfoot(lon,lat){
+  const mc=maplibregl.MercatorCoordinate.fromLngLat([lon,lat]);
+  for(const s of STOPS3D.walkable||[]){
+    const x=(mc.x-s.x)/s.m,y=(s.y-mc.y)/s.m;
+    if(Math.abs(x)>s.radius||Math.abs(y)>s.radius||!inPoly(x,y,s.rings))continue;
+    return stopElevation(s,x*Math.cos(s.a)+y*Math.sin(s.a));
+  }
+  return null;
+}
 function stopSlabs(list){
-  const O = mercOrigin(12.37, 51.34), pos = [], col = [], TOP = [0.81, 0.795, 0.76], SIDE = [0.60, 0.59, 0.57], LINE = [0.965, 0.955, 0.93];
-  const tri = (a, b, c, k) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...k); };
-  for (const s of list){ if (!s.rings?.length) continue; const k = s.m/O.m, X = (s.x - O.x)/O.m, Y = -(s.y - O.y)/O.m, V = s.rings.map(r => r.map(p => new THREE.Vector2(X + p[0]*k, Y + p[1]*k)));
-    if (THREE.ShapeUtils.isClockWise(V[0])) V[0].reverse(); for (const h of V.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
-    const all = V.flat(), z = s.H + 0.03; for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(V[0], V.slice(1))) tri([all[a].x, all[a].y, z], [all[b].x, all[b].y, z], [all[c].x, all[c].y, z], TOP);
-    const f = [Math.cos(s.a), Math.sin(s.a)];
-    V.forEach((r, n) => r.forEach((p, i) => { const q = r[(i + 1) % r.length], L = Math.hypot(q.x - p.x, q.y - p.y); if (L < 0.02) return; tri([p.x, p.y, s.z - 0.1], [q.x, q.y, s.z - 0.1], [q.x, q.y, z], SIDE); tri([p.x, p.y, s.z - 0.1], [q.x, q.y, z], [p.x, p.y, z], SIDE);
-      const d = [(q.x - p.x)/L, (q.y - p.y)/L]; if (n || L < 3 || d[0]*f[0] + d[1]*f[1] > -0.9) return;                       // the white line along the edge where one gets in
-      const a = t => [p.x + d[0]*t - d[1]*0.42, p.y + d[1]*t + d[0]*0.42, z + 0.012], b = t => [p.x + d[0]*t - d[1]*0.62, p.y + d[1]*t + d[0]*0.62, z + 0.012]; tri(a(0.6), a(L - 0.6), b(L - 0.6), LINE); tri(a(0.6), b(L - 0.6), b(0.6), LINE); }));
+  const O=mercOrigin(12.37,51.34),pos=[],col=[],TOP=[.81,.795,.76],SIDE=[.60,.59,.57],LINE=[.965,.955,.93],RIB=[.62,.61,.58];
+  const tri=(a,b,c,k)=>{pos.push(...a,...b,...c);for(let i=0;i<3;i++)col.push(...k)};
+  const quad=(a,b,c,d,k)=>{tri(a,b,c,k);tri(a,c,d,k)};
+  STOPS3D.walkable=[];
+  for(const s of list){
+    if(!s.rings?.length)continue;
+    const k=s.m/O.m,X=(s.x-O.x)/O.m,Y=-(s.y-O.y)/O.m;
+    const V=s.rings.map(r=>r.map(p=>new THREE.Vector2(...p)));
+    if(THREE.ShapeUtils.isClockWise(V[0]))V[0].reverse();
+    for(const hole of V.slice(1))if(!THREE.ShapeUtils.isClockWise(hole))hole.reverse();
+    const f=new THREE.Vector2(Math.cos(s.a),Math.sin(s.a)),along=p=>p.dot(f);
+    const us=V[0].map(along),lo=Math.min(...us),hi=Math.max(...us),run=Math.min((hi-lo)*.28,Math.max(2.6,s.h*18));
+    s.slope={lo,hi,run};
+    const breaks=[];
+    if(s.ends&1)breaks.push(lo+run);
+    if(s.ends&2)breaks.push(hi-run);
+    if(s.h){
+      STOPS3D.walkable.push(s);
+      s.radius=Math.max(...V[0].map(p=>p.length()));
+    }
+    const at=(p,h=0)=>[X+p.x*k,Y+p.y*k,stopElevation(s,along(p))+h];
+    const bottom=p=>[X+p.x*k,Y+p.y*k,s.z-.1];
+    const tris=THREE.ShapeUtils.triangulateShape(V[0],V.slice(1)),all=V.flat();
+    for(const t of tris){
+      let polygons=[t.map(i=>all[i])];
+      for(const b of breaks)polygons=polygons.flatMap(r=>splitPlatform(r,along,b));
+      for(const poly of polygons){
+        for(let i=2;i<poly.length;i++)tri(at(poly[0]),at(poly[i-1]),at(poly[i]),TOP);
+        // Ribbed warning band clipped to the actual shape at the landing.
+        for(const b of breaks){
+          const dir=b===lo+run?1:-1;
+          const clip=(r,cut,keep)=>splitPlatform(r,along,cut).filter(q=>q.some(p=>(along(p)-cut)*keep>1e-5));
+          for(let j=0;j<6;j++){
+            const start=b+dir*(.06+j*.055);
+            const strips=clip(poly,start,dir).flatMap(r=>clip(r,start+dir*.043,-dir));
+            for(const r of strips)for(let l=2;l<r.length;l++)tri(at(r[0],.012),at(r[l-1],.012),at(r[l],.012),LINE);
+          }
+        }
+      }
+    }
+    V.forEach((ring,n)=>ring.forEach((p,i)=>{
+      const q=ring[(i+1)%ring.length],L=q.distanceTo(p);
+      if(L<.02)return;
+      const d=q.clone().sub(p).normalize(),u=along(p),v=along(q);
+      const points=[p,...breaks.filter(b=>(b-u)*(b-v)<0).map(b=>p.clone().lerp(q,(b-u)/(v-u))).sort((a,b)=>a.distanceTo(p)-b.distanceTo(p)),q];
+      for(let j=1;j<points.length;j++){
+        const a=points[j-1],b=points[j];
+        quad(bottom(a),bottom(b),at(b),at(a),SIDE);
+        if(n||L<1||d.dot(f)>-.9||stopElevation(s,(along(a)+along(b))/2)<s.H+.029)continue;
+        const edge=(p,v,h)=>at(new THREE.Vector2(p.x-d.y*v,p.y+d.x*v),h);
+        for(const [w0,w1,h,color] of [[.01,.19,.008,LINE],[.4,.69,.012,LINE],[.45,.47,.016,RIB],[.53,.55,.016,RIB],[.61,.63,.016,RIB]])
+          quad(edge(a,w0,h),edge(b,w0,h),edge(b,w1,h),edge(a,w1,h),color);
+      }
+    }));
   }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide})); m.frustumCulled = false; m.O = O; return m;
@@ -444,7 +518,10 @@ function mappedMesh(pl){
   const box = (a0, a1, b0, b1, z0, z1, k) => { const dk = k.map(v => v*0.8); quad(W(a0, b0, z1), W(a1, b0, z1), W(a1, b1, z1), W(a0, b1, z1), k); quad(W(a0, b0, z0), W(a1, b0, z0), W(a1, b1, z0), W(a0, b1, z0), dk);
     for (const [x0, y0, x1, y1] of [[a0, b0, a1, b0], [a1, b0, a1, b1], [a1, b1, a0, b1], [a0, b1, a0, b0]]) quad(W(x0, y0, z0), W(x1, y1, z0), W(x1, y1, z1), W(x0, y0, z1), dk); };
   // lamps and name boards stand beside stairs and footbridges, not in them
-  const inWay = (u, v) => { const x = u*c - v*s + pl.ox, y = u*s + v*c + pl.oy; return (BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(e => { if (e.k !== "path" || !e.prof) return false; const t = Math.max(0, Math.min(e.len, (x - e.ax)*e.dx + (y - e.ay)*e.dy)); return Math.hypot(e.ax + e.dx*t - x, e.ay + e.dy*t - y) < 1.9; }); };
+  const shafts=BRIDGES.items.filter(it=>it.b===20);
+  const inWay = (u, v) => { const x = u*c - v*s + pl.ox, y = u*s + v*c + pl.oy;
+    if(shafts.some(it=>Math.hypot(x-it.xy[0][0],y-it.xy[0][1])<2.35))return true;
+    return (BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(e => { if (e.k !== "path" || !(e.prof||e.it.b===19||e.it.b===1)) return false; const t = Math.max(0, Math.min(e.len, (x - e.ax)*e.dx + (y - e.ay)*e.dy)); return Math.hypot(e.ax + e.dx*t - x, e.ay + e.dy*t - y) < 1.9; }); };
   const clear = (u, half) => { for (const d of [0, 4, -4, 7, -7, 10, -10]){ const m = u + d > u0 + 2 && u + d < u1 - 2 && at(u + d); if (m && m.w > 1.2 && ![-half, 0, half].some(e => inWay(u + d + e, m.v))) return [u + d, m]; } return null; };
   const mid = (u0 + u1)/2, sg = [], roofs = [];          // roofs only where the surface scan shows one (stops.json)
   for (const r of PLACES.roofs){ const q = [1, 3, 5, 7].map(i => { const [x, y] = brXY(r[i]/1e6, r[i+1]/1e6), X = x - pl.ox, Y = y - pl.oy; return [X*c + Y*s, Y*c - X*s]; }), U0 = Math.min(...q.map(p => p[0])), U1 = Math.max(...q.map(p => p[0])), V0 = Math.min(...q.map(p => p[1])), V1 = Math.max(...q.map(p => p[1])), m = at((U0 + U1)/2); if (m && Math.abs((V0 + V1)/2 - m.v) < m.w/2) roofs.push([U0, U1, V0, V1, r[0]/100, m]); }

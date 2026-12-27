@@ -218,7 +218,73 @@ const BRONZE = H("#5d7466"), GOLD = H("#e0ad3a"), STONE = H("#d8ccb2"), DARK = H
 
 /* ---------------- the landmarks ---------------- */
 const allParts = (K, L, st) => { for (const p of L.parts) if (p.h) partBody(K, p, typeof st === "function" ? st(p) : st); };
+// Stylised, stationary bronze monuments, with distinct pedestals and poses.
+function monumentFigure(K,bach){
+  const plinth=bach?2.45:2.5,h=bach?2.45:2.65;
+  const bronze=[.19,.28,.24],patina=[.28,.39,.32],limestone=[.78,.74,.66];
+  K.at(0,0,bach?-.26:0);
+  for(const [w,a,b] of [[3,0,.15],[2.5,.15,.3],[1.97,.3,.49],[1.68,.49,.67],[1.41,.67,plinth-.29],[1.6,plinth-.29,plinth-.14],[1.72,plinth-.14,plinth]])
+    K.box(0,0,w,w*.86,a,b,limestone);
+  K.box(0,-.619,.88,.04,1.32,1.74,bronze);
+  const z=t=>plinth+h*t;
+  K.box(0,0,1.32,1.05,plinth,z(.035),bronze);
+  for(const s of [-1,1]){
+    K.box(s*.18,-.12+s*.13,.2,.39,z(.035),z(.085),bronze);
+    K.bar([s*.18,s*.13,z(.07)],[s*.14,0,z(.5)],.186,bronze);
+    const arm=[s*.47,-.11,z(.61)],hand=[s*.46,-.44,z(bach&&s<0?.74:.53)];
+    K.bar([s*.34,0,z(.8)],arm,.205,bronze);
+    K.bar(arm,hand,.174,patina);
+    if(bach&&s<0)K.bar([-.49,-.46,z(.67)],[-.36,-.49,z(.85)],.064,patina);
+  }
+  K.lathe(0,0,[[.5,z(.32)],[.33,z(.58)],[.43,z(.79)],[.17,z(.85)],[.15,z(.9)]],14,bronze,0,0,.65);
+  K.lathe(0,-.04,[[.09,z(.84)],[.169,z(.89)],[.192,z(.96)],[.109,z(.99)],[0,z(1)]],12,patina);
+  for(const s of [-1,1])K.cyl(s*.15,.055,.095,z(.86),z(.965),bronze);
+  if(bach){
+    K.box(0,.37,1.22,.31,z(.04),z(.56),bronze);
+    for(let i=-5;i<=5;i++)K.cyl(i*.103,.39,.047,z(.56),z(.66+.038*Math.abs(i)),patina);
+  }
+}
 const BUILD = {
+  // Rosental. Triangular plan from the mapped footprint. The 104 treads
+  // climb around the three steel uprights to the open 20 m lookout.
+  wackelturm(K){
+    const p=[[-1.99,-3.42],[3.32,-1.75],[-.81,1.78]];
+    const steel=[.18,.39,.39],rail=[.59,.71,.68],step=[.52,.55,.54];
+    const c=p.reduce((a,b)=>a.map((v,i)=>v+b[i]/3),[0,0]);
+    const at=(i,t,z,f=1)=>[...c.map((v,j)=>v+f*(p[i%3][j]*(1-t)+p[(i+1)%3][j]*t-v)),z];
+    for(let i=0;i<3;i++){
+      K.cyl(...p[i],.41,0,.37,step);
+      K.cyl(...p[i],.18,.36,20.06,steel);
+      for(let j=0;j<4;j++){
+        K.bar(at(i,0,j*5),at(i,1,j*5+5),.09,steel);
+        K.bar(at(i,1,j*5),at(i,0,j*5+5),.09,steel);
+      }
+    }
+    for(let i=0;i<8;i++){
+      const z=2.5*i,along=(j,d,h)=>at(i,.16+.68*j/13,z+2.5*j/13+h,d);
+      for(let j=0;j<13;j++){
+        const a=along(j,.71,.19),b=along(j+1,.71,0);
+        const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+        K.at((a[0]+b[0])/2,(a[1]+b[1])/2,angle);
+        K.box(0,0,.24,.89,b[2]-.064,b[2],step);
+      }
+      K.at(0,0);
+      for(const d of [.45,.97]){
+        K.bar(along(0,d,0),along(13,d,0),.115,steel);
+        K.bar(along(0,d,1),along(13,d,1),.072,rail);
+        for(const j of [0,4,9,13])K.bar(along(j,d,0),along(j,d,1),.06,rail);
+      }
+      if(i<7)K.prism([along(13,.45,0),along(13,.97,0),at(i,1,0),at(i+1,.16,0,.97),at(i+1,.16,0,.45)].map(p=>p.slice(0,2)),z+2.38,z+2.5,step);
+    }
+    K.prism(p,19.84,20,steel);
+    for(let i=0;i<3;i++){
+      for(const z of [20.45,21.08])K.bar(at(i,0,z),at(i,1,z),.075,rail);
+      for(let j=0;j<18;j++)K.bar(at(i,j/18,20),at(i,j/18,21.1),.039,rail);
+    }
+  },
+  bach(K){ monumentFigure(K,true); },
+  goethe(K){ monumentFigure(K,false); },
+
   hbf(K, L){
     // main station: stone front with two entrance halls, behind it the long glass and steel train halls
     allParts(K, L, p => {
@@ -541,7 +607,9 @@ const BUILD = {
     r.forEach((p, k) => { if (k % 2) return; for (let i = 1; i + 1 < st.length; i++) K.bar(at(p, st[i][0]*1.004, st[i][1] + 0.4), at(p, st[i+1][0]*1.004, st[i+1][1] + 0.4), 0.6, H("#f2f6f5")); });
   },
 };
-const EXTRA_LANDS = {mende:{o:[12.38062, 51.33836], parts:[]}};
+const EXTRA_LANDS = {
+  wackelturm:{o:[12.347264,51.357012],b:{p:[[[[-1.99,-3.42],[3.32,-1.75],[-.81,1.78]]]]}},
+  bach:{o:[12.37262,51.33912]},goethe:{o:[12.375697,51.340385]},mende:{o:[12.38062, 51.33836], parts:[]}};
 
 /* ---------------- loading, hiding the plain blocks below, drawing ---------------- */
 (async function(){

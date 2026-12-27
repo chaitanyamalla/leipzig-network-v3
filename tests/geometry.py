@@ -49,12 +49,15 @@ print(count,"elevated and recessed street rings")
 assert count>0
 
 index=read("survey/index.json")
+counts={}
 solids=0
 for name in index["files"]:
     tile=(root/"survey"/(name+".bin")).read_bytes()
     i=0
     while i<len(tile):
         x,y,n,size=struct.unpack_from("<HHHI",tile,i)
+        key=f"{x},{y}"
+        counts[key]=counts.get(key,0)+1
         i+=10+6*n
         end=i+size
         assert end<=len(tile)
@@ -103,3 +106,15 @@ family=rows[:,2]&15
 assert (family>=1).all() and (family<=9).all() and (rows[:,3]>0).all()
 assert (rows[family<8,4:]>0).all() and (family<8).sum()>150000
 print(int((family<8).sum()),'municipal trees,',int((family>=8).sum()),'additional canopy detections')
+
+atlas=read("heritage.json")
+assert len({p[0] for p in atlas["places"]})==len(atlas["places"])
+city=Polygon(json.load(open("scripts/leipzig_boundary.json")))
+assert all(city.buffer(.000002).covers(sh.Point(*p[3:5])) for p in atlas["places"])
+for key,matches in atlas["solids"].items():
+    assert all(0<=int(i)<counts[key] for i in matches)
+assert sum(map(len,atlas["objects"].values()))==sum(p[-1]=="study" for p in atlas["places"])
+approaches=read("approaches.json")
+keys={f'{round(x*1e6)},{round(y*1e6)},{deg}' for _,x,y,deg,z,h,polys,*_ in read("stops.json")["stops"] if polys and h}
+assert set(approaches)<=keys and set(approaches.values())<={1,2,3}
+print(len(atlas["places"]),"places,",sum(map(len,atlas["solids"].values())),"matched solids,",sum(v.bit_count() for v in approaches.values()),"ramp ends")

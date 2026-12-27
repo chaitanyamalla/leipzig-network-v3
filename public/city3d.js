@@ -116,7 +116,7 @@ if (kind > 0.5 && kind < 1.5){
     win = inX*step(bot, vW.y)*step(vW.y, cy) + step(length(vec2(dx, vW.y - cy)), r)*step(cy, vW.y);
     win *= step(6.0, vW.z);
   } else {
-    win = bd(wx, 1.0 - wx, f.x, aw2.x)*bd(y0, y1, f.y, aw2.y)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
+    win = bd(wx, 1.0 - wx, f.x, aw2.x)*bd(y0, y1, f.y, aw2.y)*step((sid < 0.5 || (sid > 5.5 && sid < 6.5)) ? 0.0 : 0.5, c.y)*step(vW.y + 0.9, vW.z);
     if (arch > 0.5){                       // round tops on historic windows
       float r = (0.5 - wx), dy = (f.y - (y1 - r*cw/fh));
       win *= 1.0 - step(y1 - r*cw/fh, f.y)*step(r, length(vec2(f.x - 0.5, dy*fh/cw)));
@@ -161,7 +161,7 @@ if (kind > 0.5 && kind < 1.5){
   // window frames and sills
   if (stucco){
     float fx = 0.05, fy = 0.045;
-    float frame = bd(wx - fx, 1.0 - wx + fx, f.x, aw2.x)*bd(y0 - fy, y1 + fy, f.y, aw2.y)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
+    float frame = bd(wx - fx, 1.0 - wx + fx, f.x, aw2.x)*bd(y0 - fy, y1 + fy, f.y, aw2.y)*step((sid < 0.5 || (sid > 5.5 && sid < 6.5)) ? 0.0 : 0.5, c.y)*step(vW.y + 0.9, vW.z);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.86), frame*0.75*fadeD*(1.0 - inShop));
   }
   float rnd = h1(id + vec2(vSeed*37.0, sid*3.7));
@@ -487,7 +487,7 @@ function buildChunkBuildings(list, G, near, key){
       u += L;
     }
   };
-  SURVEY.emit(key,toLocal,(value,...args)=>{seed=value;tri(...args)});
+  SURVEY.emit(key,toLocal,(value,...args)=>{seed=value;tri(...args)},near,(a,b,c,d,col)=>quad(a,b,c,d,col,FLAT,FLAT,FLAT,FLAT));
   for (const b of list){
     if (!b.thin && SURVEY.covers(b.poly)) continue;
     const rings = b.poly.map(r => { const o = r.map(toLocal); if (o.length > 1){ const a = o[0], z = o[o.length-1]; if (a[0] === z[0] && a[1] === z[1]) o.pop(); } return o; });

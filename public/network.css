@@ -160,3 +160,9 @@ body.glass #networkPanel .tripTicket:hover{background:#ffffff1a}
 body.glass.clean #controls,body.glass.clean #head,body.glass.clean #modes{display:none!important}
 #body3 .tripTicket .lineNo{width:auto;flex:0 0 48px}
 body.glass #layers #optTrees{width:auto;flex:1;margin:0;padding:5px 7px}
+#body3 #openAtlas{width:100%;background:#ffcb33;color:#18202a;min-height:40px;white-space:normal}
+#body3 .atlasPlace{width:100%;text-align:left;background:none;display:flex;justify-content:space-between;padding:10px 6px;border-bottom:1px solid #ffffff20;border-radius:0;color:#ffcb33;white-space:normal}
+#body3 .atlasPlace span{color:white;overflow-wrap:anywhere;line-height:1.35}
+#body3 .atlasPlace small{display:block;color:#b8ccdf;font-weight:450;margin-top:3px}
+#body3 .atlasPlace:is(:hover,:focus-visible){background:#ffffff10}
+#atlasCat option{background:#192431;color:white}

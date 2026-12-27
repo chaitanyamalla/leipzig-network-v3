@@ -9,7 +9,9 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Explore** has views of Leipzig Nord, Leutzsch, MDR, Zeppelinbrücke and the City Tunnel. Walk or drive through the city and photograph landmarks to collect postcards in this browser.
 - **Cab rides** offers scheduled departures from six areas. The cab display shows simulated speed, replay time, the next stop and remaining distance. Change seats to look around.
 - **Layers → Trees** lets you select Light canopy, Full canopy or Hide trees. Light canopy is the default. Branches carry separate clusters of leaves, with larger foreground trees fading as you zoom in. Walking and driving keep obstacles visible. Hiding trees removes their shadows and collisions. The browser remembers the setting.
-- The map continues into the surrounding region. Detailed simulation and timetable coverage still end near the city boundary.
+- [City limits](https://leipzig-network-v3.vercel.app/?view=region) frames Leipzig. Panning, camera jumps and walking are limited to the simplified city perimeter. Neighbouring scenery remains visible across the shaded edge.
+- **Explore → Landmarks & historic buildings** searches by name or address and filters by category. Each destination has a shareable link. Try [Gohliser Schlösschen](https://leipzig-network-v3.vercel.app/?sight=w36232476), [Peterskirche](https://leipzig-network-v3.vercel.app/?sight=w40860490) or [Wackelturm](https://leipzig-network-v3.vercel.app/?sight=w191703248).
+- **Explore → Station access** includes [Hauptbahnhof](https://leipzig-network-v3.vercel.app/?view=ramp), [Leutzsch](https://leipzig-network-v3.vercel.app/?view=lift), [Engelsdorf](https://leipzig-network-v3.vercel.app/?view=walkway) and [Leipzig Messe](https://leipzig-network-v3.vercel.app/?view=messe).
 
 [Georgiring](https://leipzig-network-v3.vercel.app/?view=ring) · [Wintergartenstraße signals](https://leipzig-network-v3.vercel.app/?view=crossing) · [Augustusplatz](https://leipzig-network-v3.vercel.app/?view=augustus) · [Hauptbahnhof cycle lane](https://leipzig-network-v3.vercel.app/?view=cycle)
 
@@ -39,6 +41,18 @@ The signal placement combines stop lines, mapped crossings and nearby OpenStreet
 
 The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 
+## Architectural coverage and station access
+
+![Gohliser Schlösschen in the replay](docs/gohlis.jpg)
+
+The 3,414 directory entries include 28 individually modelled sites, 2,138 places matched to existing municipal LoD2 solids, 358 approximations of small objects and 890 locations without a dedicated model. Several places can share a building. The 5,622 matched solid records use a wall-by-wall pass for fenestration, ledges, pilasters and other relief. Ornament and materials are interpretations. The directory uses selected OpenStreetMap tags and is incomplete, especially for sites without names or heritage tags. It is independent of the postcard collection.
+
+Design references include [TU Dresden on the Gohlis pavilion](https://tu-dresden.de/gsw/phil/ikm/kuge/ressourcen/dateien/rund/kunstgeschichte_dresden/15_leipzig_gohliser_schloesschen?lang=de), [Leipzig Tourism on Peterskirche](https://www.leipzig.travel/poi/peterskirche), [the Rosental observation tower](https://www.leipzig.travel/poi/aussichtsturm-wackelturm-im-rosental) and [Leipzig-Lexikon on the Bach monument](https://www.leipzig-lexikon.de/DENKMAL/BACH2.HTM).
+
+![Engelsdorf pedestrian access in the replay](docs/engelsdorf.jpg)
+
+The stop compiler identified 310 possible ramp ends on 186 stop outlines by comparing mapped foot and cycle paths with platform tips. The active timetable determines which are drawn. Ramp lengths, tactile paving, bridge trim and door alignment are estimated. The 17 modelled surface lift shafts are static. Only the stairs, ramps and platform surfaces support walking. This visualisation does not provide verified accessible routes or lift status.
+
 ## City and transport geometry
 
 Hauptbahnhof has a replay-driven clock, modelled entrance arches and six tram canopies based on mapped roof outlines. The structural details are illustrative. Close views add raised rail profiles, sleepers and fasteners where applicable, with reduced detail on mobile and in low-power mode.
@@ -63,6 +77,7 @@ python3 scripts/build_tracks.py --tram build/tram.json --rail build/rail.json --
 PYTHONPATH=scripts python3 -c 'from finish_sites import fix_tracks; fix_tracks("build/tracks.json","public")'
 python3 scripts/refine.py ../leipzig-network-v2/public
 python3 scripts/survey.py /path/to/shapefiles
+python3 scripts/heritage.py Leipzig.osm.pbf
 python3 scripts/road_detail.py Leipzig.osm.pbf
 python3 scripts/municipal_trees.py Baumkataster_Stadt_Leipzig.csv
 ```
@@ -81,6 +96,7 @@ npm install --no-save --package-lock=false playwright
 node tests/browser.cjs
 node tests/crossings.cjs
 node tests/roads.cjs
+node tests/leipzig.cjs
 ```
 
 The route check measures joins and distance to the nearest mapped rail every four metres across distinct tram and S-Bahn sections. A nearby rail could be the wrong parallel track. The geometry test checks platform triangles and horizontal clearances, street rings and building tile indices. The browser test requires Chrome and a running server. Set URL to run against a deployment and SHOTS to an existing directory for screenshots.

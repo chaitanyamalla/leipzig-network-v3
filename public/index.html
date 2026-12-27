@@ -859,12 +859,48 @@ const TUNNEL_STOPS = new Set(["Leipzig Hbf (tief)","Leipzig Markt",
 const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
   [12.37539,51.3354],[12.3785,51.3323],[12.38147,51.32947]];
 
+// Use the timetable perimeter even before the first schedule download.
+// MapLibre applies this hook to gestures, camera animations and jumpTo.
+const limits = [[12.23665,51.31978],[12.23797,51.3171],[12.24305,51.31789],[12.23987,51.31608],[12.24404,51.31331],[12.24778,51.30511],[12.24913,51.3055],[12.25164,51.29919],[12.25032,51.29777],[12.26115,51.29856],[12.26223,51.28946],[12.27309,51.28651],[12.28132,51.28081],[12.26334,51.28135],[12.26261,51.28576],[12.25001,51.2861],[12.24992,51.28301],[12.25224,51.28238],[12.25308,51.27989],[12.24782,51.27816],[12.25194,51.26721],[12.24747,51.26588],[12.25038,51.26545],[12.25221,51.25975],[12.25333,51.26016],[12.2589,51.25126],[12.25371,51.24882],[12.25611,51.24471],[12.25148,51.24339],[12.2536,51.23918],[12.25165,51.23817],[12.28302,51.24306],[12.28248,51.24446],[12.29477,51.24147],[12.30484,51.24348],[12.31325,51.24278],[12.31575,51.24616],[12.31407,51.24884],[12.31121,51.24952],[12.31512,51.25052],[12.3129,51.25159],[12.31484,51.25265],[12.31493,51.25543],[12.31803,51.25723],[12.32293,51.25706],[12.32333,51.26958],[12.33188,51.27101],[12.33216,51.26841],[12.33614,51.26869],[12.33605,51.2671],[12.34532,51.26874],[12.34069,51.27084],[12.34535,51.27154],[12.34533,51.2743],[12.3482,51.27369],[12.34663,51.2758],[12.35355,51.2832],[12.35176,51.28352],[12.35208,51.28612],[12.34985,51.28987],[12.35284,51.28973],[12.35347,51.29069],[12.3512,51.2905],[12.35144,51.29526],[12.34939,51.29592],[12.35116,51.29646],[12.35512,51.29632],[12.35639,51.29396],[12.36181,51.29248],[12.3644,51.29082],[12.36319,51.28847],[12.36683,51.28673],[12.37176,51.29366],[12.37375,51.29363],[12.38115,51.28333],[12.38518,51.28195],[12.38486,51.28081],[12.39143,51.28166],[12.39154,51.27954],[12.39311,51.27968],[12.39403,51.28242],[12.40119,51.28291],[12.40503,51.2815],[12.40951,51.28232],[12.40988,51.28038],[12.41324,51.27904],[12.41492,51.28013],[12.41437,51.28378],[12.41674,51.28347],[12.41665,51.2848],[12.42976,51.28607],[12.44707,51.28287],[12.44929,51.27425],[12.44805,51.26828],[12.46804,51.26182],[12.47813,51.26314],[12.47788,51.25795],[12.48816,51.25763],[12.49348,51.2602],[12.49103,51.26289],[12.48551,51.26177],[12.48423,51.2645],[12.49175,51.27728],[12.49355,51.27737],[12.49406,51.28158],[12.50028,51.28336],[12.49658,51.28913],[12.50042,51.28921],[12.50523,51.29978],[12.50491,51.30382],[12.53882,51.3061],[12.53978,51.30772],[12.53085,51.31784],[12.53379,51.31669],[12.54249,51.32413],[12.52666,51.33126],[12.53759,51.33506],[12.5389,51.33708],[12.53698,51.33728],[12.53605,51.33936],[12.5384,51.34088],[12.53251,51.34097],[12.52616,51.34463],[12.52728,51.34806],[12.50911,51.34732],[12.49888,51.36056],[12.48373,51.36101],[12.46711,51.36905],[12.47168,51.37092],[12.47074,51.37263],[12.47658,51.38241],[12.4667,51.38314],[12.46497,51.39088],[12.46334,51.39134],[12.46539,51.39363],[12.46995,51.39415],[12.46804,51.40081],[12.47122,51.40214],[12.47103,51.40338],[12.46624,51.40342],[12.45676,51.40978],[12.45676,51.41441],[12.45865,51.41879],[12.46108,51.41866],[12.46157,51.42042],[12.4754,51.41982],[12.47532,51.41726],[12.48879,51.41764],[12.48914,51.42039],[12.49412,51.42239],[12.49219,51.42567],[12.49301,51.43117],[12.47238,51.43233],[12.47166,51.43757],[12.46947,51.43771],[12.47092,51.4428],[12.45067,51.44413],[12.44119,51.44811],[12.4404,51.44317],[12.44222,51.43059],[12.42393,51.42673],[12.41617,51.42904],[12.40575,51.42883],[12.3973,51.41582],[12.38871,51.41985],[12.37809,51.42207],[12.37332,51.4253],[12.37332,51.42361],[12.36412,51.42191],[12.36019,51.41889],[12.35998,51.41534],[12.35998,51.4177],[12.33338,51.41814],[12.33302,51.41964],[12.31367,51.41835],[12.31195,51.4178],[12.31258,51.41516],[12.27103,51.41787],[12.27426,51.41579],[12.27163,51.41609],[12.27253,51.41343],[12.26342,51.41152],[12.26455,51.40221],[12.26105,51.40237],[12.26199,51.40118],[12.25233,51.40365],[12.25573,51.39984],[12.26331,51.40034],[12.26784,51.39739],[12.26474,51.39321],[12.25662,51.38775],[12.25722,51.38495],[12.25563,51.38383],[12.25933,51.38179],[12.25873,51.38063],[12.25242,51.3798],[12.24538,51.37493],[12.23767,51.3727],[12.24339,51.37117],[12.24105,51.36014],[12.24197,51.34908],[12.24779,51.34533],[12.24999,51.34153],[12.24994,51.33821],[12.25971,51.33469],[12.25785,51.33245],[12.2472,51.33081],[12.24769,51.32982],[12.245,51.32954],[12.24482,51.33179],[12.24376,51.33147],[12.24398,51.32734],[12.23699,51.32643],[12.23951,51.32033],[12.23665,51.31978]];
+function cityFocus(x,y){
+  if(inRing(x,y,limits)) return [x,y];
+  let d=Infinity, edge;
+  for(let i=0,j=limits.length-1;i<limits.length;j=i++){
+    const [a,b]=limits[j], [c,f]=limits[i], dx=(c-a)*.625, dy=f-b;
+    const t=Math.max(0,Math.min(1,((x-a)*.625*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
+    const u=a+t*(c-a), v=b+t*dy, dist=((x-u)*.625)**2+(y-v)**2;
+    if(dist<d){d=dist;edge=[u,v]}
+  }
+  // Sample a few metres inwards, including at concave corners.
+  const [a,b]=edge, start=Math.atan2(b-y,(a-x)*.625);
+  for(let i=0;i<32;i++){
+    const theta=start+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/16;
+    const u=a+.00008*Math.cos(theta),v=b+.00005*Math.sin(theta);
+    if(inRing(u,v,limits))return [u,v];
+  }
+  return [12.375,51.34];
+}
+function cameraLimit({center:{lng,lat},zoom}){
+  // At overview scale lock the whole city in frame. Limit only the
+  // maximum offset, so a centre already in range never drifts on rotation.
+  const extent=Math.max(0,Math.min(1,(zoom-overviewZoom())/1.1));
+  if(extent<1){
+    const scale=Math.max(1,Math.hypot((lng-12.387)/.22,(lat-51.34)/.14)/(extent||1e-10));
+    lng=12.387+(lng-12.387)/scale;
+    lat=51.34+(lat-51.34)/scale;
+  }
+  return {center:new maplibregl.LngLat(...cityFocus(lng,lat))};
+}
+function overviewZoom(){
+  return Math.max(9.4,Math.min(11.9,Math.log2(Math.min(innerWidth/520,innerHeight/550))+10));
+}
 const map = new maplibregl.Map({
   container:"map",
   pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), antialias:true,       // smooth edges: no flicker while zooming
   style:styleFor(startMap, false),
   transformRequest,
-  maxPitch:75, ...CAMERAS.centre,
+  minZoom:overviewZoom(),maxPitch:75, ...CAMERAS.centre,
+  transformCameraUpdate:cameraLimit,
   attributionControl:{compact:true, customAttribution:(LANG === "de" ? "Hobbyprojekt von " : "Hobby project by ") + '<a href="mailto:malla_007@outlook.de">Malla</a>'}, fadeDuration:0,
 });
 // Compass like Google Maps: the needle turns with the map; tap to face north again
@@ -1042,7 +1078,8 @@ fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
 const PLACES = {ready:false, fit:new Map(), roofs:[], grid:new Map()};
-Promise.all(["places.json", "stops.json"].map(f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null))).then(([d, e]) => {
+Promise.all(["places.json", "stops.json", "approaches.json"].map(f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null))).then(([d, e, ends]) => {
+  PLACES.ends=ends;
   if (e){ PLACES.roofs = e.roofs; for (const s of e.stops){ let l = PLACES.fit.get(s[0]); if (!l) PLACES.fit.set(s[0], l = []); l.push(s); } }          // every stop in its place (scripts/build_stops.py)
   if (d){ if (e){ d.shelter.push(...e.hide); d.roof.push(...e.canopy); }
     for (const k of ["shelter", "roof"]) for (let i = 0; i < d[k].length; i += 2){ const key = Math.floor(d[k][i]*500) + "," + Math.floor(d[k][i+1]*800); let l = PLACES.grid.get(key); if (!l) PLACES.grid.set(key, l = []); l.push([d[k][i], d[k][i+1], k]); } }
@@ -1075,7 +1112,7 @@ function brIndex(){
   for (const it of BRIDGES.items){
     if (it.b === 11 || it.b === 13){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
     it.xy = it.p.map(p => brXY(p[0], p[1]));
-    if (it.b >= 3 && it.b !== 8) continue;         // rivers stay low
+    if (it.b >= 3 && it.b !== 8 && it.b !== 19) continue;         // rivers stay low
     const pad = it.k === "road" ? it.w/2 + 2 : 4;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
@@ -1147,10 +1184,23 @@ function triZ(b, lon, lat, all){                     // all: a list that takes e
 function exGround(lon, lat, hdg, was){
   if (!BRIDGES.O) return 0;
   const [x, y] = brXY(lon, lat), L = []; triZ(11, lon, lat, L); if (!L.length) L.push(0); if (onSlab(lon, lat)) L.push(0.04);
+  const pedestrian=EX.mode==="walk";
+  const accessible=h=>was==null||Math.abs(h-was)<.48;
+  if(pedestrian){
+    const platform=platformUnderfoot(lon,lat);
+    if(platform!==null&&accessible(platform))return platform;
+  }
   for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){
-    if (s.prof || s.it.b !== 1) continue;
+    const access=pedestrian&&s.it.b===19;
+    if (s.prof || (!access&&s.it.b !== 1)) continue;
     const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t < -0.6 || t > s.len + 0.6 || Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) > s.w/2 + 0.3) continue;
-    L.push(s.az + (s.bz - s.az)*Math.max(0, Math.min(1, t/s.len)));
+    const h=s.az+(s.bz-s.az)*Math.max(0,Math.min(1,t/s.len));
+    if(access&&accessible(h+.04))return h+.04;
+    L.push(h);
+  }
+  if(pedestrian){
+    const track=triZ(13,lon,lat);
+    if(track!==null&&accessible(track+.92))return track+.92;
   }
   return was === null || was === undefined ? Math.max(...L) : L.reduce((a, b) => Math.abs(b - was) < Math.abs(a - was) ? b : a);
 }
@@ -1185,6 +1235,22 @@ function buildBridgeMesh(L, list){
     if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
       for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
         for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
+      continue;
+    }
+    if (it.b === 14 && it.k==="path"){
+      for(let i=1;i<it.xy.length;i++){
+        const a=[...it.xy[i-1],it.p[i-1][2]],b=[...it.xy[i],it.p[i][2]];
+        const len=Math.hypot(a[0]-b[0],a[1]-b[1]);
+        if(len<.05)continue;
+        fence(a,b,1.12);
+        const along=(f,h)=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f+h];
+        quad(along(0,-.15),along(1,-.15),along(1,.1),along(0,.1),BR_SIDE);
+        const count=Math.ceil(len/.34);
+        for(let j=0;j<count;j++){
+          const u=(j+.5)/count,d=.019/len;
+          quad(along(u-d,.09),along(u+d,.09),along(u+d,1.06),along(u-d,1.06),BR_RAIL);
+        }
+      }
       continue;
     }
     if (it.b === 14){ for (let i = 0; i + 1 < it.xy.length; i++) fence([...it.xy[i], it.p[i][2] - 0.13], [...it.xy[i+1], it.p[i+1][2] - 0.13], it.k === "rail" ? 0.93 : 1.13); continue; }      // railing
@@ -1228,9 +1294,12 @@ function buildBridgeMesh(L, list){
       const at = (i, t, m) => [v[i][0] + (v[i+1][0] - v[i][0])*t + (N[i][0] + (N[i+1][0] - N[i][0])*t)*m, v[i][1] + (v[i+1][1] - v[i][1])*t + (N[i][1] + (N[i+1][1] - N[i][1])*t)*m];
       for (let i = 0; i + 1 < n; i++){
         const z0 = it.p[i][2], z1 = it.p[i+1][2], dz = z1 - z0, len = Math.hypot(v[i+1][0] - v[i][0], v[i+1][1] - v[i][1]), k = it.r || Math.abs(dz) < 0.3*Math.min(1, len) || Math.abs(dz)/len < 0.12 ? 0 : Math.max(1, Math.round(Math.abs(dz)/0.18)), E = 0.04, low = Math.min(it.d[i], it.d[i+1])/50;
-        if (!k) quad([...at(i, 0, -M), z0 + E], [...at(i + 1 < n ? i : i, 1, -M), z1 + E], [...at(i, 1, M), z1 + E], [...at(i, 0, M), z0 + E], STEP);
+        if (!k) quad([...at(i, 0, -M), z0 + E], [...at(i, 1, -M), z1 + E], [...at(i, 1, M), z1 + E], [...at(i, 0, M), z0 + E], STEP);
         else for (let j = 0; j < k; j++){ const a = j/k, b = (j + 1)/k, zt = z0 + dz*(dz > 0 ? b : a) + E, zb = z0 + dz*(dz > 0 ? a : b) + E, r = dz > 0 ? a : b;          // a tread lies at the height of its upper end, the riser at its lower one
-          quad([...at(i, a, -M), zt], [...at(i, b, -M), zt], [...at(i, b, M), zt], [...at(i, a, M), zt], STEP); quad([...at(i, r, -M), zb], [...at(i, r, M), zb], [...at(i, r, M), zt], [...at(i, r, -M), zt], RISE); }
+          quad([...at(i, a, -M), zt], [...at(i, b, -M), zt], [...at(i, b, M), zt], [...at(i, a, M), zt], STEP); quad([...at(i, r, -M), zb], [...at(i, r, M), zb], [...at(i, r, M), zt], [...at(i, r, -M), zt], RISE);
+          const edge=r+(dz>0?1:-1)*Math.min(.075/len,.35/k);
+          quad([...at(i,r,-M+.14),zt+.008],[...at(i,edge,-M+.14),zt+.008],[...at(i,edge,M-.14),zt+.008],[...at(i,r,M-.14),zt+.008],j===0||j===k-1?[.99,.91,.64]:[.91,.91,.87]);
+        }
         for (const m of [-M, M]){                                  // the beam: down to the ground where the stair is low, else 45 cm thick
           const u0 = it.s ? Math.min(z0, it.d[i]/50 - 0.1) : Math.max(z0 - 0.45, Math.min(z0, it.d[i]/50 - 0.1)), u1 = it.s ? Math.min(z1, it.d[i+1]/50 - 0.1) : Math.max(z1 - 0.45, Math.min(z1, it.d[i+1]/50 - 0.1)); quad([...at(i, 0, m), u0], [...at(i, 1, m), u1], [...at(i, 1, m), z1 + 0.24], [...at(i, 0, m), z0 + 0.24], BR_SIDE);
           const w = m > 0 ? m - 0.14 : m + 0.14; quad([...at(i, 0, w), z0], [...at(i, 1, w), z1], [...at(i, 1, w), z1 + 0.24], [...at(i, 0, w), z0 + 0.24], BR_SIDE); quad([...at(i, 0, m), z0 + 0.24], [...at(i, 1, m), z1 + 0.24], [...at(i, 1, w), z1 + 0.24], [...at(i, 0, w), z0 + 0.24], BR_SIDE);
@@ -1243,9 +1312,58 @@ function buildBridgeMesh(L, list){
       continue;
     }
     if (it.b === 20){                                              // a lift: glass tower in a steel frame
-      const [x, y] = it.xy[0], M = it.w/2, z0 = it.d[0]/50 - 0.1, z1 = it.p[0][2] + 2.9, a = it.a || 0, c = Math.cos(a), s = Math.sin(a), P3 = (u, w, z) => [x + c*u - s*w, y + s*u + c*w, z], GL = [0.62,0.74,0.80], ST = [0.36,0.39,0.42];
+      const [x,y]=it.xy[0],M=it.w/2;
+      let z0=it.d[0]/50-.1,z1=it.p[0][2]+2.9;
+      const rail=triZ(13,it.p[0][0],it.p[0][1]);
+      if(rail!==null){
+        const landing=rail+.92;
+        if(Math.abs(landing-z0)<1.2)z0=landing-.1;
+        else if(Math.abs(landing-z1+2.9)<1.2)z1=landing+2.9;
+      }
+      // Use paths meeting the lift on each level to orient the two doors.
+      const approach=z=>{
+        let best=5,angle=null;
+        for(const e of BRIDGES.grid.get(Math.floor(x/BR_G)+","+Math.floor(y/BR_G))||[]){
+          if(e.k!=="path")continue;
+          for(const [u,v,h,sign] of [[e.ax,e.ay,e.az,1],[e.ax+e.dx*e.len,e.ay+e.dy*e.len,e.bz,-1]]){
+            const d=Math.hypot(u-x,v-y)+Math.abs(h-z)*2;
+            if(d<best){best=d;angle=Math.atan2(sign*e.dy,sign*e.dx)}
+          }
+        }
+        return angle;
+      };
+      const upper=approach(z1-2.9),lower=approach(z0+.1);
+      const a=upper??(lower==null?it.a||0:lower+Math.PI),c=Math.cos(a),s=Math.sin(a);
+      const P3=(u,w,z)=>[x+c*u-s*w,y+s*u+c*w,z],GL=[.39,.57,.65],ST=[.23,.29,.34],metal=[.74,.77,.77];
       const box = (r, u, w, h0, h1, col) => { const q = [[-r, -r], [r, -r], [r, r], [-r, r]]; for (let k = 0; k < 4; k++){ const A = q[k], B = q[(k + 1) % 4]; quad(P3(u + A[0], w + A[1], h0), P3(u + B[0], w + B[1], h0), P3(u + B[0], w + B[1], h1), P3(u + A[0], w + A[1], h1), col); } quad(...q.map(e => P3(u + e[0], w + e[1], h1)), col); };
-      box(M, 0, 0, z0, z1, GL); for (const u of [-M, M]) for (const w of [-M, M]) box(0.09, u, w, z0, z1 + 0.05, ST); for (let z = z0 + 0.35; z < z1; z += 2.4) box(M + 0.04, 0, 0, z - 0.06, z + 0.06, ST); box(M + 0.18, 0, 0, z1, z1 + 0.22, ST);
+      box(M,0,0,z0,z1,GL);
+      for(const u of [-M,M])for(const w of [-M,M])box(.075,u,w,z0,z1+.05,ST);
+      for(let z=z0+.18;z<z1;z+=1.36)box(M+.025,0,0,z-.045,z+.045,ST);
+      box(M+.13,0,0,z1,z1+.2,ST);
+      box(M+.08,0,0,z1+.2,z1+.24,metal);
+      const door=(angle,z)=>{
+        const d=Math.round((angle-a)*2/Math.PI)*Math.PI/2;
+        const p=(u,v,h)=>P3(Math.cos(d)*v-Math.sin(d)*u,Math.sin(d)*v+Math.cos(d)*u,z+h);
+        const panel=(l,r,b,t,offset,col)=>{
+          const v=M+offset;
+          quad(p(l,v,b),p(r,v,b),p(r,v,t),p(l,v,t),col);
+        };
+        panel(-.82,.82,0,2.52,.045,ST);
+        for(const side of [-1,1]){
+          const u=side*.334;
+          panel(u-.322,u+.322,.035,2.15,.058,metal);
+          panel(u-.214,u+.214,.47,1.98,.067,[.16,.27,.34]);
+          panel(u-.21,u+.21,1.3,1.35,.072,[.92,.94,.96]);
+        }
+        panel(-.74,.74,.01,.055,.077,[.96,.79,.19]);
+        panel(.835,.985,.9,1.32,.05,metal);
+        panel(.87,.95,1.04,1.13,.061,[.09,.47,.29]);
+        panel(-.25,.25,2.23,2.46,.06,[.06,.08,.11]);
+        panel(-.04,.04,2.27,2.42,.07,[.45,.99,.67]);
+        quad(p(-.84,M,2.55),p(.84,M,2.55),p(.84,M+.43,2.51),p(-.84,M+.43,2.51),metal);
+      };
+      door(a,z1-2.9);
+      door(lower??a+Math.PI,z0+.1);
       continue;
     }
     if (it.b === 17){                                              // wall or steep edge between two levels of ground
@@ -1334,6 +1452,14 @@ function buildBridgeMesh(L, list){
         quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 - t), off(i, h, z0 - t), BR_SIDE);            // edges
         quad(off(i, -h, z0), off(i, -h, z0 - t), off(i+1, -h, z1 - t), off(i+1, -h, z1), BR_SIDE);
         quad(off(i, h, z0 - t), off(i+1, h, z1 - t), off(i+1, -h, z1 - t), off(i, -h, z0 - t), BR_UNDER);  // underside
+        if(it.k==="path"){
+          for(const side of [-1,1]){
+            const u=side*(h-.17),v=side*(h+.038);
+            quad(off(i,u,z0+.015),off(i,v,z0+.015),off(i+1,v,z1+.015),off(i+1,u,z1+.015),[.78,.78,.74]);
+            quad(off(i,v,z0),off(i+1,v,z1),off(i+1,v,z1-t*.72),off(i,v,z0-t*.72),[.32,.39,.42]);
+            quad(off(i,v,z0-t*.72),off(i+1,v,z1-t*.72),off(i+1,v,z1-t*.8),off(i,v,z0-t*.8),BR_STEEL);
+          }
+        }
         if (rails) for (const r of [0.72, -0.72]){
           quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
         }
@@ -1888,7 +2014,7 @@ function exStep(dt){
   const d = EX.speed*dt, h = (walk ? EX.moveBrg ?? EX.heading : EX.heading)*Math.PI/180, dx = Math.sin(h)*d, dy = Math.cos(h)*d;
   const tryMove = (ex, ny) => {
     const lo = EX.lon + ex/kx, la = EX.lat + ny/ky;
-    if (exLedge(lo, la, walk ? 0 : 2)) return false;
+    if (!inRing(lo, la, limits) || exLedge(lo, la, walk ? 0 : 2)) return false;
     if (stuck || !exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return true; }
     return false;
   };
@@ -1904,7 +2030,7 @@ function exStep(dt){
     let ex, ny;
     if (pu < pv){ const s = Math.sign(hit.u) || 1; ex = hit.fx*s*(pu + 0.05); ny = hit.fy*s*(pu + 0.05); }
     else { const s = Math.sign(hit.v) || 1; ex = hit.fy*s*(pv + 0.05); ny = -hit.fx*s*(pv + 0.05); }
-    EX.lon += ex/kx; EX.lat += ny/ky;
+    [EX.lon,EX.lat]=cityFocus(EX.lon+ex/kx,EX.lat+ny/ky);
     if (!walk) EX.speed *= 0.5;
   }
   EX.phase += EX.speed*dt*(walk ? 3.4 : 2.2);
@@ -2085,7 +2211,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
   for (let r = 1; r <= 120; r += 1.5)
     for (let a = 0; a < 360; a += 15){
       const lo = EX.lon + Math.sin(a*Math.PI/180)*r/kx, la = EX.lat + Math.cos(a*Math.PI/180)*r/ky;
-      if (!exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return; }
+      if (inRing(lo, la, limits) && !exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return; }
     }
 }
 function stopExplore(){
@@ -2380,7 +2506,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
 
 /* ---------- Leipzig city limits: extent of the detailed data ---------- */
 const CITY = {grid:null};
-function cityBoundary(){ return state.data?.meta?.boundary || null; }
+function cityBoundary(){ return limits; }
 function buildCityGrid(){
   const ring = cityBoundary(); if (!ring) return null;
   let w = 180, e = -180, s0 = 90, n = -90;
@@ -3491,13 +3617,15 @@ function addMapLayers(){
     for (const [id, col] of [["tint-warm","#ff7b2c"],["tint-weather","#3f4a58"],["tint-night","#0a1534"]])
       map.addLayer({id, type:"fill", source:"tint", paint:{"fill-color":col, "fill-opacity":0}}, before);
   }
-  if (state.data?.meta?.boundary && !map.getSource("city-boundary")){
-    map.addSource("city-boundary",{type:"geojson",data:{type:"Feature",
-      geometry:{type:"LineString",coordinates:state.data.meta.boundary},properties:{}}});
+  if (!map.getSource("city-boundary")){
+    const hole=limits;
+    map.addSource("city-boundary",{type:"geojson",tolerance:0,data:{type:"Feature",
+      geometry:{type:"Polygon",coordinates:[[[9,49],[16,49],[16,54],[9,54],[9,49]],hole]},properties:{}}});
+    map.addLayer({id:"city-shade",type:"fill",source:"city-boundary",
+      paint:{"fill-color":"#27384a","fill-opacity":["interpolate",["linear"],["zoom"],11,.45,15,.20,18,.12]}});
     map.addLayer({id:"city-boundary",type:"line",source:"city-boundary",
-      // show the timetable coverage only at regional scale
-      paint:{"line-color":"#385477","line-dasharray":[3,4],"line-width":1.5,
-             "line-opacity":["interpolate",["linear"],["zoom"],11,0.6,13,0]},
+      paint:{"line-color":"#207d84","line-width":["interpolate",["linear"],["zoom"],10,1.8,16,3],
+             "line-opacity":["interpolate",["linear"],["zoom"],11,.94,16,.55,19,.24]},
       layout:{"line-cap":"round","line-join":"round"}});
   }
   if (!map.getSource("tunnel-line")){
@@ -3571,7 +3699,7 @@ function addMapLayers(){
 }
 // Everything drawn on the ground goes below the 3D buildings, so a building in front
 // hides the tram lines and stop dots behind it (as in reality).
-const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-tunnel-tracks","sbahn-lines","tram-lines","stops-hit","stops",
+const GROUND_LAYERS = ["city-shade","city-boundary","tunnel-line","sbahn-tunnel-tracks","sbahn-lines","tram-lines","stops-hit","stops",
                        "route-casing","route-line","route-stops"];
 function sinkUnderBuildings(){
   const under = map.getLayer(buildLayer) ? buildLayer : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
@@ -3580,7 +3708,7 @@ function sinkUnderBuildings(){
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
 const OUR_LAYERS = new Set(["aerial","water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
-  "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
+  "city-shade","city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
   for (const m of landmarkMarkers) m.remove();
@@ -3680,13 +3808,6 @@ function installData(data, sample){
   map.getSource("network")?.setData(networkGeoJSON());
   CITY.grid = null; window.onScheduleReady?.();
 
-  const ring = cityBoundary();
-  if (ring){                     // keep the view on Leipzig
-    let w = 180, e = -180, s0 = 90, n = -90;
-    for (const [x, y] of ring){ w = Math.min(w, x); e = Math.max(e, x); s0 = Math.min(s0, y); n = Math.max(n, y); }
-    map.setMaxBounds([[w - 0.4, s0 - 0.22], [e + 0.4, n + 0.22]]);
-    map.setMinZoom(9);
-  }
   addMapLayers();
   drawHistogram();
   lastVehRender = 0; atmDirty = true; repaint();
@@ -5400,6 +5521,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
 <script src="search.js"></script>
 <script src="survey.js"></script>
+<script src="architecture.js"></script>
 <script src="rail-detail.js"></script>
 <script src="signals.js"></script>
 <script src="city3d.js"></script>
