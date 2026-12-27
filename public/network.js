@@ -21,6 +21,10 @@
     nord:[12.40096,51.36416,18.3,64,120], mdr:[12.3868,51.3208,18.4,58,-114],
     leutzsch:[12.3038,51.35393,17.9,59,-60], zeppelin:[12.3473,51.3397,18.1,62,-55],
     lindenau:[12.32153,51.33377,18,63,45],portal:[12.38703,51.35095,18.75,61,-140],
+    canal:[12.32587,51.33149,19.83,75,64],
+    elster:[12.34622,51.32961,19.73,69,-114],
+    viaduct:[12.32249,51.33022,19.65,71,91],
+    bogen:[12.33286,51.32862,19.51,64,102],
     ring:[12.38302,51.34255,19.45,68,17],
     crossing:[12.38328,51.34288,20.65,68,18],
     augustus:[12.38205,51.33936,19.7,68,-163],
@@ -34,6 +38,10 @@
     region:[12.387,51.34,overviewZoom(),0,0]
   };
   const names={monument:['Monument & pool','Völki & Wasserbecken'],terrace:['Entrance steps','Haupttreppe'],messe:['Platforms · Messe','Bahnsteige · Messe'],lift:['Lift · Leutzsch','Aufzug · Leutzsch'],walkway:['Footbridge · Engelsdorf','Fußbrücke · Engelsdorf'],ramp:['Tram ramp · Hbf','Rampe · Hbf'],crossing:['Signals · Wintergartenstr.','Ampeln · Wintergartenstr.'],augustus:['Augustusplatz'],cycle:['Bike lane · Hbf','Radstreifen · Hbf'],ring:['Georgiring · lanes','Georgiring · Spuren'],centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['City limits','Stadtgrenze']};
+  Object.assign(names,{
+    canal:['Gießerbrücke'],elster:['Könneritzbrücke'],
+    viaduct:['Canal railway bridge','Eisenbahnbrücke'],bogen:['Karl-Heine-Bogen']
+  });
   for(const [id,[lng,lat,zoom,pitch,bearing]] of Object.entries(locations)){
     CAMERAS[id]={center:[lng,lat],zoom,pitch,bearing};
     if(id!=="centre")$("camera").add(new Option(id,id),id==="skyline"?1:undefined);
@@ -264,6 +272,7 @@
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
       '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
       views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
+      views("Weiße Elster & Karl-Heine-Kanal",["canal","elster","viaduct","bogen"])+
       views("Völkerschlachtdenkmal",["monument","terrace"])+
       views(tr("Station access · estimated","Zugänge · geschätzt"),["ramp","lift","walkway","messe"])+
       views(tr("Streets","Straßen"),["ring","crossing","augustus","cycle"])+

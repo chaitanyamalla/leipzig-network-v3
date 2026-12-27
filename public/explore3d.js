@@ -115,6 +115,7 @@ const placeSight = s => {              // move the benches to free ground once t
   return (s.benches = out);
 };
 function waterAt(lon, lat){
+  if(WATER.data&&WATER.G)return channelDepth(lon,lat)!==null;
   const k = Math.round(lon*4000) + "," + Math.round(lat*6000); if (waterAt.k !== k){ waterAt.k = k; waterAt.f = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}).flatMap(f => polysOf(f.geometry).map(openWater)); }
   return waterAt.f.some(p => pointInRing(lon, lat, p[0]) && !p.slice(1).some(r => pointInRing(lon, lat, r)));
 }
@@ -359,11 +360,12 @@ for (const f of ["flyTo", "easeTo", "fitBounds"]){ const old = map[f].bind(map);
 
 /* ---------------- in the water: people swim, cars float on air tubes ---------------- */
 const WET = {v:0, on:false, at:0, rings:[], drops:[], next:0};
-const wetZ = () => -WATER.depth*WET.v;                       // how far below the street the walker or car is
+const wetZ = () => -(WET.depth??WATER.depth)*WET.v;                       // how far below the street the walker or car is
 function wetStep(dt){
   const now = performance.now();
   if (now - WET.at > 90){ WET.at = now; const x = EX.lon*C_KX, y = EX.lat*C_KY, dry = !state.opts.water || atm.snow || exZ() > 0.05 || segAt(x, y, 0.6, r => r.kind !== "tram");       // on a bridge
-    const wet = !dry && waterAt(EX.lon, EX.lat);
+    const wet = !dry && !onDeck(EX.lon,EX.lat) && waterAt(EX.lon, EX.lat);
+    if(wet)WET.depth=channelDepth(EX.lon,EX.lat)??WATER.depth;
     if (wet && !WET.on){ splash(EX.mode === "walk" ? 26 : 60, EX.mode === "walk" ? 2.2 : 4); EX.speed *= 0.35; exToast(EX.mode === "walk" ? L2("🏊 Splash! You are swimming", "🏊 Platsch! Du schwimmst") : L2("🛟 Splash! The car floats", "🛟 Platsch! Das Auto schwimmt")); }
     else if (!wet && WET.on) splash(10, 1.4);
     WET.on = wet; }
@@ -387,7 +389,7 @@ function placeWet(L, m, key, o, m0, k){                     // m: the shown walk
     ringM.setColorAt(0, new THREE.Color(1, 1, 1)); for (const q of [ringM, dropM]){ q.frustumCulled = false; L.scene.add(q); } ringM.renderOrder = 3; L.scene.add(tube);
     L.wet = {ringM, dropM, tube, plane:new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), M:new THREE.Matrix4(), c:new THREE.Color()};
   }
-  const W = L.wet, on = !!m && WET.v > 0, zw = (-WATER.depth + 0.02), night = 1 - 0.6*atm.night; L.renderer.localClippingEnabled = true;
+  const W = L.wet, on = !!m && WET.v > 0, zw = (-(WET.depth??WATER.depth) + 0.02), night = 1 - 0.6*atm.night; L.renderer.localClippingEnabled = true;
   if (m){
     const clip = on && WET.on && WET.v > 0.85; if (clip) W.plane.constant = -zw*k; if (m.clip !== clip){ m.clip = clip; m.g.traverse(q => { if (q.isMesh) for (const a of [].concat(q.material)){ a.clippingPlanes = clip ? [W.plane] : null; a.needsUpdate = true; } }); }
   }
@@ -408,13 +410,13 @@ function wetPose(m, key, k){
   const t = performance.now()/1000, bob = Math.sin(t*1.9)*0.05*w, h = Math.PI/2 - EX.heading*Math.PI/180;
   if (key === "walk"){
     const sw = clamp((w - 0.4)/0.6, 0, 1)*clamp(0.25 + Math.abs(EX.speed)*1.2, 0, 1), back = 0.95*sw;       // upright when treading water, flat when swimming
-    m.g.rotation.y = 1.36*sw; m.g.position.z += (-WATER.depth*w - 1.38*w*(1 - sw) - 0.14*sw + bob)*k; m.g.position.x -= Math.cos(h)*back*k; m.g.position.y -= Math.sin(h)*back*k;
+    m.g.rotation.y = 1.36*sw; m.g.position.z += (-(WET.depth??WATER.depth)*w - 1.38*w*(1 - sw) - 0.14*sw + bob)*k; m.g.position.x -= Math.cos(h)*back*k; m.g.position.y -= Math.sin(h)*back*k;
     if (WET.on && w > 0.4){ const a = t*(2.6 + Math.abs(EX.speed)*1.7), P = m.p, set = (l, r, b) => { l.rotation.set(0, r, 0); l.userData.bend.rotation.y = b; };
       if (sw > 0.5){ set(P.armL, -a, -0.25); set(P.armR, -a + Math.PI, -0.25); set(P.legL, Math.sin(t*9)*0.28, 0.12); set(P.legR, -Math.sin(t*9)*0.28, 0.12); }
       else { P.armL.rotation.set(1.25 + Math.sin(t*3)*0.25, 0, 0); P.armR.rotation.set(-1.25 - Math.sin(t*3)*0.25, 0, 0); set(P.legL, Math.sin(t*3)*0.4, 0.4); set(P.legR, -Math.sin(t*3)*0.4, 0.4); } }
   } else {
     const dive = WET.on ? Math.sin(Math.min(1, w)*Math.PI)*0.28 : -Math.sin(w*Math.PI)*0.16;
-    m.g.rotation.y = dive + Math.sin(t*1.5)*0.025*w; m.g.rotation.x = Math.sin(t*1.15)*0.035*w; m.g.position.z += (-WATER.depth*w - 0.42*w + bob)*k;
+    m.g.rotation.y = dive + Math.sin(t*1.5)*0.025*w; m.g.rotation.x = Math.sin(t*1.15)*0.035*w; m.g.position.z += (-(WET.depth??WATER.depth)*w - 0.42*w + bob)*k;
   }
 }
 

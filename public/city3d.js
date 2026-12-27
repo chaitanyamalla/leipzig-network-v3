@@ -1596,6 +1596,7 @@ function cityKeepStreetsUnderLines(groundLayers){
   for (const id of groundLayers) if (id !== "city-boundary" && map.getLayer(id)) map.moveLayer(id, firstSym);
   const firstG = order().find(id => id !== "city-boundary" && groundLayers.includes(id)) || firstSym;
   map.moveLayer("streets-3d", firstG);
+  if(map.getLayer("water-3d"))map.moveLayer("water-3d","streets-3d");
   for (const id of ["tint-warm", "tint-weather", "tint-night"]) if (map.getLayer(id)) map.moveLayer(id, "streets-3d");
 }
 

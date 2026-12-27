@@ -41,6 +41,20 @@ The signal placement combines stop lines, mapped crossings and nearby OpenStreet
 
 The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 
+## Weiße Elster and Karl-Heine-Kanal
+
+[Canal arch](https://leipzig-network-v3.vercel.app/?view=canal) · [Könneritzbrücke](https://leipzig-network-v3.vercel.app/?view=elster) · [Rail bridge](https://leipzig-network-v3.vercel.app/?view=viaduct) · [Karl-Heine-Bogen](https://leipzig-network-v3.vercel.app/?view=bogen)
+
+![Könneritzbrücke from the river](docs/elster.jpg)
+
+At zoom 14 and closer the 3D view uses local shoreline geometry. The compiler joins OSM polygons before slicing them into 400 m cells and marks internal cuts so they never become walls. Open surface lines fill gaps using mapped widths where available. Boat, wildlife and swimming heights follow the rendered water triangles. Steep canal sections use the lower path profiles to place a separate paved terrace.
+
+The exported water polygons cover the mapped surface centrelines of the Weiße Elster (26.71 km), Karl-Heine-Kanal (3.11 km) and Elsterflutbett (3.70 km) inside the buffered project boundary. This continuity check does not establish bank width or historical water levels.
+
+The build groups 545 crossing profiles into 390 records using bridge footprints where possible. One physical crossing can have several records. A total of 297 profiles across 188 groups had usable [GeoSN DOM1 and DGM1](https://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html) samples. The compiler estimates the relative water level from the deck and ground rasters, then reconciles it with existing approach heights. Other sections use modelled levels. The deck openings, stonework and [Könneritzbrücke truss](https://leipziger-industriekultur.de/ernst-mey-strase-konneritzbrucke/) are visual approximations. The model cannot provide navigation or engineering clearances.
+
+To rebuild, run `python3 scripts/waterways.py Leipzig.osm.pbf /path/to/elevation-tiles` with NumPy, Shapely 2.1+, pyproj, Pillow and osmium installed. Use a local working directory with the original 2 km GeoSN DGM1 and DOM1 TIFF ZIPs (UTM zone 33N). The source data is modified under dl-de/by-2-0 and ODbL as credited below. The directory also holds a local extraction cache and audit report. Regenerate both JSON files after changing `bridges.json` because the patch indices refer to its original order.
+
 ## Völkerschlachtdenkmal and See der Tränen
 
 [Monument and pool](https://leipzig-network-v3.vercel.app/?view=monument) · [Entrance stairs](https://leipzig-network-v3.vercel.app/?view=terrace)
@@ -114,6 +128,7 @@ node tests/crossings.cjs
 node tests/roads.cjs
 node tests/leipzig.cjs
 node tests/monument.cjs
+node tests/waterways.cjs
 ```
 
 The route check measures joins and distance to the nearest mapped rail every four metres across distinct tram and S-Bahn sections. A nearby rail could be the wrong parallel track. The geometry test checks platform triangles and horizontal clearances, street rings and building tile indices. The browser test requires Chrome and a running server. Set URL to run against a deployment and SHOTS to an existing directory for screenshots.

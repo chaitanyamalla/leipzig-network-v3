@@ -15,100 +15,140 @@ const mercOrigin = (lon, lat) => {
 };
 
 /* ---------------- water ---------------- */
-const WATER = {dirty:true, at:0, minZ:14, depth:0.55, G:null};
-map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) WATER.dirty = true; });
-// the map tiles cut the water into pieces: edges along a cut are straight lines on the tile grid, not a bank
-function tileCut(a, b){
-  const near = v => { const f = v - Math.floor(v); return f < 0.03 || f > 0.97; };
-  for (const z of [14, 13, 12]){
-    const n = 2**z;
-    if (Math.abs(a[0] - b[0]) < 1e-7 && near((a[0] + 180)/360*n)) return true;
-    if (Math.abs(a[1] - b[1]) < 1e-7){
-      const r = a[1]*Math.PI/180;
-      if (near((1 - Math.asinh(Math.tan(r))/Math.PI)/2*n)) return true;
+const WATER = {dirty:true, at:0, minZ:14, depth:0.55, G:null, tiles:new Map()};
+fetch("channels.json").then(r=>r.json()).then(data=>{
+  WATER.data=data;
+  WATER.dirty=true;
+  TREES.chunks.clear(); TREES.listKey="";
+  map.triggerRepaint();
+}).catch(e=>console.warn("Channel data",e));
+
+function channelTile(i,j){
+  const key=i+","+j, data=WATER.data, raw=data.cells[key];
+  if(!raw)return [];
+  if(WATER.tiles.has(key))return WATER.tiles.get(key);
+  const tile=raw.map(poly=>{
+    const rings=poly.map(r=>{
+      const points=[];
+      for(let k=1;k<r.length;k+=r[0]){
+        const x=i*data.size+r[k]/100, y=j*data.size+r[k+1]/100;
+        const p=mercLocal(WATER.G,12.375+x/data.scale[0],51.34+y/data.scale[1]);
+        points.push([...p,r[k+2]/100,r[k+3],r[0]===6?r[k+4]/100:0,r[0]===6?r[k+5]/100:0]);
+      }
+      return points;
+    });
+    const v=rings.map(r=>r.map(p=>new THREE.Vector2(p[0],p[1])));
+    const pts=rings.flat(), faces=THREE.ShapeUtils.triangulateShape(v[0],v.slice(1));
+    return {rings,pts,faces};
+  });
+  WATER.tiles.set(key,tile);
+  return tile;
+}
+function channelCell(lon,lat){
+  const {size,scale}=WATER.data;
+  return [Math.floor((lon-12.375)*scale[0]/size),Math.floor((lat-51.34)*scale[1]/size)];
+}
+// Interpolate on the very same triangles as the ripples, including near islands.
+function channelDepth(lon,lat){
+  if(!WATER.data||!WATER.G)return null;
+  const [x,y]=mercLocal(WATER.G,lon,lat);
+  for(const {rings,pts,faces} of channelTile(...channelCell(lon,lat))){
+    if(!inRings(x,y,rings))continue;
+    for(const [ia,ib,ic] of faces){
+      const a=pts[ia],b=pts[ib],c=pts[ic],det=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
+      const u=((x-a[0])*(c[1]-a[1])-(y-a[1])*(c[0]-a[0]))/det;
+      const v=((b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]))/det;
+      if(u>=-1e-6&&v>=-1e-6&&u+v<=1.000001)return a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]);
     }
   }
-  return false;
+  return null;
 }
-// basins with straight or round stone edges (the one at the Völkerschlachtdenkmal, fountains); everything else has a natural bank
-function isBasin(cls, ring, ll, area){
-  if (Math.abs(ll[0][0] - 12.4115) < 0.0022 && Math.abs(ll[0][1] - 51.3135) < 0.0013) return true;
-  if (cls === "river" || area > 20000 || ring.some((p, i) => tileCut(ll[i], ll[(i + 1) % ll.length]))) return false;
-  let best = 0, P = 0, a = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); P += L; if (L > best){ best = L; a = Math.atan2(q[1] - p[1], q[0] - p[0]); } });
-  const U = ring.map(p => p[0]*Math.cos(a) + p[1]*Math.sin(a)), V = ring.map(p => p[1]*Math.cos(a) - p[0]*Math.sin(a));
-  return area/((Math.max(...U) - Math.min(...U))*(Math.max(...V) - Math.min(...V))) > 0.93 || (area < 1200 && 4*Math.PI*area/P/P > 0.88);
-}
-// the map leaves a gap in the water for every bridge pier: under a deck that is no island, the water goes on there (the piers are drawn with the bridge)
-function openWater(poly){
-  if (poly.length < 2 || typeof BRIDGES === "undefined" || !BRIDGES.O) return poly;
-  return poly.filter((r, i) => {
-    if (!i) return true; let a = 0, x = 0, y = 0; const n = r.length - 1;
-    for (let k = 0; k < n; k++){ a += (r[k][0] - r[0][0])*(r[k+1][1] - r[0][1]) - (r[k+1][0] - r[0][0])*(r[k][1] - r[0][1]); x += r[k][0]/n; y += r[k][1]/n; }
-    return Math.abs(a)/2*C_KX*C_KY > 400 || !(onDeck(x, y) || r.some(p => onDeck((p[0] + x)/2, (p[1] + y)/2)));
-  });
+function channelBounds(){
+  const b=map.getBounds(),lo=channelCell(b.getWest(),b.getSouth()),hi=channelCell(b.getEast(),b.getNorth());
+  return [Math.max(-45,lo[0]-1),Math.max(-45,lo[1]-1),Math.min(45,hi[0]+1),Math.min(45,hi[1]+1)];
 }
 function waterGeometry(){
-  const G = WATER.G, top = [], wall = [], foam = [], kind = [], shore = [], shoreK = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
-  const feats = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}), areas = [];
-  // A single, unsimplified stencil matches the coping at every tile zoom.
-  const poolReady=typeof GARDEN!=="undefined"&&GARDEN.grid;
-  if(poolReady){
+  const G=WATER.G, top=[],surface=[],wall=[],foam=[],foamD=[],kind=[],shore=[],shoreK=[],level=[];
+  const life=WATER.life={reeds:[],birds:[],boats:[],v:(WATER.life?.v||0)+1};
+  if(typeof GARDEN!=="undefined"&&GARDEN.grid){
     const pool=GARDEN.ways.pool.slice(0,-1).map(p=>mercLocal(G,...GARDEN.ll(...p)));
     for(const t of THREE.ShapeUtils.triangulateShape(pool.map(p=>new THREE.Vector2(...p)),[]))
-      for(const i of t)top.push(...pool[i],0);
+      for(const i of t){top.push(...pool[i],0);surface.push(...pool[i],-WATER.depth);}
   }
-  for (const f of feats) if (f.properties?.brunnel !== "tunnel" && f.properties?.class !== "swimming_pool") for (const poly of polysOf(f.geometry).map(openWater)) if (poly[0]?.length > 3){
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of poly[0]){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } areas.push([x0, x1, y0, y1, poly]); }
-  const wet = (lon, lat) => areas.some(a => lon > a[0] && lon < a[1] && lat > a[2] && lat < a[3] && inRings(lon, lat, a[4]));        // where two waters meet there is no bank
-  for (const f of feats){
-    if (f.properties?.brunnel === "tunnel" || f.properties?.class === "swimming_pool") continue;
-    for (const poly of polysOf(f.geometry).map(openWater)){
-      if (!poly[0] || poly[0].length < 4) continue;
-      if(poolReady&&poly[0].some(p=>{
-        const q=GARDEN.local(...p);
-        return q&&Math.abs(q[0])<43&&q[1]>74&&q[1]<239;
-      }))continue;
-      const key = poly[0][0].join() + "," + poly[0].length + "," + poly[0][1].join();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const rings = poly.map((r, i) => {
-        let o = r.slice(0, -1);
-        const a = o.reduce((s, p, k) => { const q = o[(k + 1) % o.length]; return s + p[0]*q[1] - q[0]*p[1]; }, 0);
-        if ((a > 0) !== (i === 0)) o = o.reverse();                    // outer counter-clockwise, islands clockwise
-        return {ll:o, xy:o.map(p => mercLocal(G, p[0], p[1]))};
+  const [x0,y0,x1,y1]=channelBounds();
+  for(let ix=x0;ix<=x1;ix++)for(let iy=y0;iy<=y1;iy++)for(const {rings,pts,faces} of channelTile(ix,iy)){
+    for(const t of faces)for(const i of t){
+      const [x,y,d]=pts[i];
+      top.push(x,y,0);
+      surface.push(x,y,-d);
+    }
+    const outer=rings[0], area=Math.abs(outer.reduce((s,p,i)=>{
+      const q=outer[(i+1)%outer.length];return s+p[0]*q[1]-q[0]*p[1];
+    },0))/2;
+    if(area>1500)waterLife(life,rings,area);
+    for(const r of rings){
+      const n=r.length;
+      const edges=r.map(([x,y,d,type],i)=>{
+        const q=r[(i+1)%n],dx=q[0]-x,dy=q[1]-y,len=Math.hypot(dx,dy)||.01;
+        return {nx:-dy/len,ny:dx/len,len,type};
       });
-      const v = rings.map(r => r.xy.map(p => new THREE.Vector2(p[0], p[1]))), all = rings.flatMap(r => r.xy);
-      for (const t of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1))) for (const k of t) top.push(all[k][0], all[k][1], 0);
-      // rivers and lakes with many bends get grass banks and reeds; pools and straight canals keep their stone edge
-      const O = rings[0].xy, area = Math.abs(O.reduce((s, p, i) => { const q = O[(i + 1) % O.length]; return s + p[0]*q[1] - q[0]*p[1]; }, 0))/2;
-      const natural = isBasin(f.properties?.class, O, rings[0].ll, area) ? 0 : 1;
-      let per = 0; O.forEach((p, i) => { const q = O[(i + 1) % O.length]; per += Math.hypot(q[0] - p[0], q[1] - p[1]); });
-      const slope = natural ? Math.min(2.8, 0.6*area/per) : 0, land = natural ? 3.4 : 0.9;       // width of the bank in the water and on land
-      if (natural && area > 1500) waterLife(life, rings.map(r => r.xy), area);
-      for (const {ll, xy} of rings){
-        const n = xy.length, N = xy.map((p, i) => { const q = xy[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [-(q[1] - p[1])/L, (q[0] - p[0])/L]; }), cut = xy.map((p, i) => { const q = ll[(i + 1) % n], a = ll[i]; return tileCut(a, q) || [0.25, 0.75].every(t => wet(a[0] + (q[0] - a[0])*t - N[i][0]*1.2/C_KX, a[1] + (q[1] - a[1])*t - N[i][1]*1.2/C_KY)); });
-        // direction towards the water at each corner, shared by both edges so that the bank has no gaps
-        const M = xy.map((p, i) => { const a = N[(i + n - 1) % n], b = N[i]; if (cut[i] || cut[(i + n - 1) % n]) return cut[i] ? a : b; const c = 1 + a[0]*b[0] + a[1]*b[1]; return c < 0.45 ? [(a[0] + b[0])*0.7, (a[1] + b[1])*0.7] : [(a[0] + b[0])/c, (a[1] + b[1])/c]; });
-        const off = (i, d) => [xy[i][0] + M[i][0]*d, xy[i][1] + M[i][1]*d];
-        for (let i = 0; i < n; i++){
-          const j = (i + 1) % n; if (cut[i]) continue;
-          const a = xy[i], b = xy[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
-          const a1 = off(i, slope), b1 = off(j, slope), z1 = -D - (natural ? 0.1 : 0);
-          wall.push(b[0], b[1], 0, a[0], a[1], 0, a1[0], a1[1], z1, b[0], b[1], 0, a1[0], a1[1], z1, b1[0], b1[1], z1);
-          for (let k = 0; k < 6; k++) kind.push(natural);
-          const a0 = off(i, -land), b0 = off(j, -land);                    // the edge on land: a soft strip of soil and grass, or the stone rim of a basin
-          for (const [p, e] of [[a, 1], [b, 1], [b0, 0], [a, 1], [b0, 0], [a0, 0]]){ shore.push(p[0], p[1], e); shoreK.push(natural); }
-          const [nx, ny] = N[i];
-          if (natural && area > 1500) for (let s = 1.5; s < L; s += 1.7){              // reeds in patches at the edge
-            const x = a[0] + (b[0] - a[0])*s/L, y = a[1] + (b[1] - a[1])*s/L; if (hash2(Math.floor(x/16), Math.floor(y/16), 91) > 0.42) continue;
-            const d = slope*0.75 + hash2(Math.round(x*3), Math.round(y*3), 92)*1.3; life.reeds.push([x + nx*d, y + ny*d, hash2(Math.round(x*3), Math.round(y*3), 93)]); }
-          const wide = natural ? Math.min(6.5, area/per) : 1.2, w0 = slope*0.72, a2 = off(i, w0), b2 = off(j, w0), a3 = off(i, w0 + wide), b3 = off(j, w0 + wide);
-          for (const [p, e] of [[a2, 1], [b2, 1], [b3, 0], [a2, 1], [b3, 0], [a3, 0]]) foam.push(p[0], p[1], e);
+      // Extend the top onto land. The surveyed waterline stays at the foot of
+      // the slope. A shared corner keeps the join to a quay watertight.
+      const offsets=r.map((p,i)=>{
+        let a=edges[(i+n-1)%n],b=edges[i];
+        if(a.type<0)a=b;
+        if(b.type<0)b=a;
+        const m=Math.max(.85,1+a.nx*b.nx+a.ny*b.ny);
+        const w=p[5]>.2?Math.max(1.7,p[4]+1.8+p[5]*.82):a.type===1&&b.type===1?Math.min(5.8,p[2]*1.32):0;
+        return dist=>[p[0]-(w+dist)*(a.nx+b.nx)/m,p[1]-(w+dist)*(a.ny+b.ny)/m];
+      });
+      for(let i=0;i<n;i++){
+        const {nx,ny,len,type}=edges[i];
+        if(type<0||len<.025)continue;
+        const j=(i+1)%n,a=r[i],b=r[j],A=offsets[i](0),B=offsets[j](0);
+        const a0=offsets[i](type?1.8:.55),b0=offsets[j](type?1.8:.55);
+        const panel=(a,b,c,d,material)=>{
+          for(const [p,h] of [[a,1],[b,1],[c,0],[a,1],[c,0],[d,0]]){
+            top.push(p[0],p[1],0);
+            wall.push(...p);kind.push(material);level.push(h);
+          }
+        };
+        const steps=(q,k,P)=>{
+          const cut=q[5]>.2, back=cut?1.7+q[5]*.82:0;
+          const point=m=>cut?[...offsets[k](-m),-q[5]]:[...P,0];
+          return [[...P,0],point(back-1.6),point(back+Math.min(1.6,q[4]-.14)),[q[0],q[1],-q[2]]];
+        };
+        const l=steps(a,i,A),r0=steps(b,j,B);
+        if(a[5]>.2||b[5]>.2){
+          panel(l[0],r0[0],r0[1],l[1],1);
+          panel(l[1],r0[1],r0[2],l[2],2);
+          panel(l[2],r0[2],r0[3],l[3],type);
+        }else panel(l[0],r0[0],r0[3],l[3],type);
+        for(const [p,e] of [[A,1],[B,1],[b0,0],[A,1],[b0,0],[a0,0]]){
+          shore.push(...p,e);shoreK.push(type);
+        }
+        for(const [p,e] of [[a,1],[b,1],[b,0],[a,1],[b,0],[a,0]]){
+          const w=e?0:type?1.6:.85;
+          foam.push(p[0]+nx*w,p[1]+ny*w,e);foamD.push(-p[2]);
+        }
+        if(type&&area>1500)for(let s=1.5;s<len;s+=2.4){
+          const x=a[0]+(b[0]-a[0])*s/len,y=a[1]+(b[1]-a[1])*s/len;
+          if(hash2(Math.floor(x/16),Math.floor(y/16),91)>.22)continue;
+          const seed=hash2(Math.round(x*3),Math.round(y*3),93);
+          life.reeds.push([x+nx*(.14+seed*.5),y+ny*(.14+seed*.5),seed,a[2]+(b[2]-a[2])*s/len]);
         }
       }
     }
   }
-  return {top, wall, foam, kind, shore, shoreK};
+  const shade=[];
+  for(const [lon,lat,ang,len,w,d] of BRIDGES.shade||[]){
+    const [ix,iy]=channelCell(lon,lat);
+    if(ix<x0||iy<y0||ix>x1||iy>y1)continue;
+    const [x,y]=mercLocal(G,lon,lat),u=Math.cos(ang),v=Math.sin(ang);
+    for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]])
+      shade.push(x+(a*len*u-b*w*v)/2,y+(a*len*v+b*w*u)/2,-d);
+  }
+  return {top,surface,wall,foam,foamD,kind,shore,shoreK,level,shade};
 }
 const inRings = (x, y, rings) => pointInRing(x, y, rings[0]) && !rings.slice(1).some(r => pointInRing(x, y, r));
 // ducks and swans, and a few rowing boats on the larger waters
@@ -120,9 +160,10 @@ function waterLife(life, rings, area){
   for (let i = 0; i < 40 && b < Math.min(3, area/9000); i++){ const x = x0 + hash2(seed, i, 97)*w, y = y0 + hash2(seed, i, 98)*h; if (!free(x, y, 7)) continue; life.boats.push([x, y, hash2(seed, i, 99)]); b++; }
 }
 // under or on a bridge: no reeds there
-function onDeck(lon, lat){
+function onDeck(lon, lat, margin=0){
   if (typeof BRIDGES === "undefined" || !BRIDGES.O) return false; const [x, y] = brXY(lon, lat);
-  for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){ if (s.prof) continue; const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t > -2 && t < s.len + 2 && Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) < s.w/2 + 1) return true; }
+  for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){ if (s.prof) continue; const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; const extra=s.it.b===21?margin:0;
+    if (t > -2-extra && t < s.len + 2+extra && Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) < s.w/2 + 1+extra) return true; }
   return false;
 }
 // drawn by the vehicle layer, because they stand up from the water
@@ -146,11 +187,16 @@ function placeWaterLife(L, o, m0){
   let cx = -gx/k, cy = -gy/k; if (POV.on) [cx, cy] = mercLocal(G, POV.lon, POV.lat);
   const key = life.v + "," + streetVer(...localKX(G, cx, cy), 330) + "," + !!BRIDGES.O + "," + Math.round(cx/90) + "," + Math.round(cy/90), put = (M, i, x, y, zz, a, e) => M.setMatrixAt(i, m.compose(v.set(x, y, zz), q.setFromAxisAngle(ax, a), s.set(e, e, e)));
   if (L.lifeKey !== key){ L.lifeKey = key; const near = (l, d, n) => l.filter(p => Math.abs(p[0] - cx) < d && Math.abs(p[1] - cy) < d).slice(0, n);
-    const r = near(life.reeds.filter(p => { const [X, Y] = localKX(G, p[0], p[1]); return Math.abs(p[0] - cx) < 330 && Math.abs(p[1] - cy) < 330 && !segAt(X, Y, 0.9) && !onDeck(X/C_KX, Y/C_KY); }), 330, 1400); r.forEach((p, i) => put(L.reedM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 0.75 + p[2]*0.6)); L.reedM.count = r.length; L.reedM.instanceMatrix.needsUpdate = true;
-    const b = near(life.boats, 700, 24); b.forEach((p, i) => put(L.boatM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 1)); L.boatM.count = b.length; L.boatM.instanceMatrix.needsUpdate = true; L.birds = atm.snow ? [] : near(life.birds, 330, 60); }
+    const r = near(life.reeds.filter(p => { const [X, Y] = localKX(G, p[0], p[1]); return Math.abs(p[0] - cx) < 330 && Math.abs(p[1] - cy) < 330 && !segAt(X, Y, 0.9) && !onDeck(X/C_KX, Y/C_KY); }), 330, 1400); r.forEach((p, i) => put(L.reedM, i, p[0], p[1], -p[3], p[2]*6.28, 0.75 + p[2]*0.6)); L.reedM.count = r.length; L.reedM.instanceMatrix.needsUpdate = true;
+    const clear=p=>{
+      const [x,y]=localKX(G,p[0],p[1]),lon=x/C_KX,lat=y/C_KY;
+      p[3]=channelDepth(lon,lat);
+      return p[3]!==null&&!onDeck(lon,lat);
+    };
+    const b = near(life.boats, 700, 24).filter(clear); b.forEach((p, i) => put(L.boatM, i, p[0], p[1], -p[3], p[2]*6.28, 1)); L.boatM.count = b.length; L.boatM.instanceMatrix.needsUpdate = true; L.birds = atm.snow ? [] : near(life.birds, 330, 60).filter(clear); }
   let nd = 0, ns = 0;
   for (const p of L.birds){ const w = (0.06 + p[2]*0.05)*(p[2] > 0.5 ? 1 : -1), a = p[2]*6.28 + t*w, r = 1.2 + p[2]*2.2, sw = p[2] > 0.72, M = sw ? L.swanM : L.duckM; if (sw && ns >= 30) continue;
-    put(M, sw ? ns++ : nd++, p[0] + Math.cos(a)*r, p[1] + Math.sin(a)*r, -WATER.depth, a + Math.sign(w)*Math.PI/2, 1); }
+    put(M, sw ? ns++ : nd++, p[0] + Math.cos(a)*r, p[1] + Math.sin(a)*r, -p[3], a + Math.sign(w)*Math.PI/2, 1); }
   L.duckM.count = nd; L.swanM.count = ns; L.duckM.instanceMatrix.needsUpdate = L.swanM.instanceMatrix.needsUpdate = true;
 }
 const WATER_NOISE = `
@@ -160,19 +206,19 @@ float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
 float waves(vec2 p, float t){
   return 0.55*wn(p*0.35 + vec2(t*0.22, t*0.13)) + 0.30*wn(p*0.9 + vec2(-t*0.35, t*0.28)) + 0.15*wn(p*2.3 + vec2(t*0.6, -t*0.5)); }`;
 const waterLayer = {
-  id:"water-3d", type:"custom", renderingMode:"2d",
+  id:"water-3d", type:"custom", renderingMode:"3d",
   onAdd(m, gl){
     this.camera = new THREE.Camera(); this.scene = new THREE.Scene();
     const U = this.u = {uMemorial:{value:new THREE.Vector2()},uT:{value:0}, uOff:{value:new THREE.Vector2()}, uCam:{value:new THREE.Vector3(0, 0, 500)}, uSun:{value:new THREE.Vector3(0, 0, 1)},
       uSunC:{value:new THREE.Color()}, uDeep:{value:new THREE.Color()}, uSky:{value:new THREE.Color()}, uHor:{value:new THREE.Color()},
-      uBank:{value:new THREE.Color()}, uIce:{value:0}, uZ:{value:-WATER.depth}};
+      uBank:{value:new THREE.Color()}, uIce:{value:0}};
     const base = {depthTest:false, depthWrite:false, stencilWrite:true, stencilRef:1, stencilFunc:THREE.EqualStencilFunc};
     const empty = () => new THREE.BufferGeometry();
     const vs = "varying vec3 vP;\nvoid main(){ vP = (modelMatrix*vec4(position, 1.0)).xyz; gl_Position = projectionMatrix*vec4(vP, 1.0); }";
     // 1: marks the water's outline; 2: the surface below it; 3: a soft line along the banks; 4: the banks
     this.mask = new THREE.Mesh(empty(), new THREE.MeshBasicMaterial({colorWrite:false, depthTest:false, depthWrite:false, side:THREE.DoubleSide,
       stencilWrite:true, stencilRef:1, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}));
-    this.surf = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, 1), new THREE.ShaderMaterial({...base, uniforms:U, vertexShader:vs, fragmentShader:`
+    this.surf = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, side:THREE.DoubleSide, uniforms:U, vertexShader:vs, fragmentShader:`
       varying vec3 vP;
       uniform float uT, uIce; uniform vec2 uOff,uMemorial; uniform vec3 uCam, uSun, uSunC, uDeep, uSky, uHor;
       ${WATER_NOISE}
@@ -220,24 +266,30 @@ const waterLayer = {
         gl_FragColor = vec4(c, 1.0);
       }`}));
     this.foam = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, transparent:true, side:THREE.DoubleSide, uniforms:U, vertexShader:`
-        uniform float uZ; varying float vE; varying vec2 vQ;
-        void main(){ vE = position.z; vec4 w = modelMatrix*vec4(position.xy, uZ, 1.0); vQ = w.xy; gl_Position = projectionMatrix*w; }`,
+        attribute float elevation; varying float vE; varying vec2 vQ;
+        void main(){ vE = position.z; vec4 w = modelMatrix*vec4(position.xy, elevation, 1.0); vQ = w.xy; gl_Position = projectionMatrix*w; }`,
       fragmentShader:`varying float vE; varying vec2 vQ; uniform vec2 uOff; uniform float uT; uniform vec3 uHor, uDeep, uBank;
         ${WATER_NOISE}
         void main(){ vec2 q = vQ + uOff; float w = 0.6 + 0.4*wn(q*0.8 + uT*0.3), lap = smoothstep(0.90, 0.99, vE + 0.10*wn(q*1.7 + uT*0.5) - 0.06);
           vec3 shallow = mix(uDeep, uBank, 0.42)*(0.94 + 0.12*wn(q*2.0));           // you see the ground near the bank
           gl_FragColor = vec4(mix(shallow, uHor, lap*0.75), max(smoothstep(0.05, 1.0, vE*w)*0.62, lap*0.7)); }`}));
-    this.bank = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, side:THREE.DoubleSide, uniforms:U, vertexShader:"attribute float kind; varying float vK;\n" + vs.replace("{ vP", "{ vK = kind; vP"), fragmentShader:`
-        varying vec3 vP; varying float vK; uniform vec3 uBank, uDeep; uniform vec2 uOff; uniform float uZ, uIce;
+    this.bank = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, side:THREE.FrontSide, uniforms:U, vertexShader:"attribute float level,kind; varying float vK,vH;\n" + vs.replace("{ vP", "{ vH = level; vK = kind; vP"), fragmentShader:`
+        varying vec3 vP; varying float vK,vH; uniform vec3 uBank, uDeep; uniform vec2 uOff; uniform float uIce;
         ${WATER_NOISE}
-        void main(){ float k = clamp(1.0 - vP.z/uZ, 0.0, 1.0);
+        void main(){ float k = vH;
           vec2 q = vP.xy + uOff; float u = q.x + q.y;
           float joint = max(step(0.93, fract(vP.z*2.2)), step(0.95, fract(u*0.55 + floor(vP.z*2.2)*0.5)));
+          if(vK>1.5){
+            float edge=smoothstep(.44,.49,abs(vH-.5));
+            vec3 paving=uBank*mix(vec3(.74,.74,.72),vec3(1.05,1.04,.99),edge)*(.90+.14*wn(q*4.2));
+            gl_FragColor=vec4(mix(paving,vec3(.90,.93,.95),uIce*.75),1.);
+            return;
+          }
           vec3 stone = uBank*(0.56 + 0.34*k)*(k > 0.86 ? 1.16 : 1.0 - 0.14*joint)*(0.92 + 0.16*wn(vec2(u*1.3, vP.z*3.0)));
-          float n1 = wn(q*0.55), n2 = wn(q*2.6), h = k + 0.34*(n1 - 0.5) + 0.12*(n2 - 0.5);          // uneven, like a real bank
-          vec3 grass = mix(uBank*vec3(0.62, 0.58, 0.48), uBank*vec3(1.10, 1.06, 0.92), smoothstep(0.10, 0.45, h));
-          grass = mix(grass, uBank*vec3(1.03, 1.23, 1.02), smoothstep(0.50, 0.85, h))*(0.93 + 0.14*n2);
-          float seen = mix(1.0, smoothstep(0.02, 0.30, h), vK);
+          float n1 = wn(q*0.55+vP.z*.35), n2 = wn(q*2.6+vP.z*1.8), h = k + 0.34*(n1 - 0.5) + 0.12*(n2 - 0.5);          // uneven, like a real bank
+          vec3 grass = mix(uBank*vec3(.42,.48,.41), uBank*vec3(.71, .78, .59), smoothstep(0.10, 0.45, h));
+          grass = mix(grass, uBank*vec3(.69, .97, .68), smoothstep(0.50, 0.85, h))*(0.93 + 0.14*n2);
+          float seen = 1.0;
           vec3 c = mix(stone, grass, vK); c = mix(c, vec3(0.92, 0.95, 0.98), uIce*vK*smoothstep(0.3, 0.7, k)*0.85);
           gl_FragColor = vec4(c, seen); }`}));
     this.shore = new THREE.Mesh(empty(), new THREE.ShaderMaterial({transparent:true, side:THREE.DoubleSide, depthTest:false, depthWrite:false, uniforms:U, vertexShader:`
@@ -245,11 +297,23 @@ const waterLayer = {
       fragmentShader:`varying float vE, vK; varying vec2 vQ; uniform vec2 uOff; uniform vec3 uBank; uniform float uIce;
         ${WATER_NOISE}
         void main(){ vec2 q = vQ + uOff; float n = wn(q*0.55)*0.6 + wn(q*2.1)*0.4;
-          vec3 soil = uBank*vec3(1.03, 1.23, 1.02)*(0.93 + 0.14*wn(q*2.6)), rim = uBank*1.12*(0.92 + 0.10*step(0.06, fract((q.x + q.y)*0.7)));
+          vec3 soil = uBank*vec3(.69, .97, .68)*(0.93 + 0.14*wn(q*2.6)), rim = uBank*1.12*(0.92 + 0.10*step(0.06, fract((q.x + q.y)*0.7)));
           vec3 c = mix(mix(rim, soil, vK), vec3(0.93, 0.95, 0.98), uIce*0.8);
           gl_FragColor = vec4(c, mix(1.0, smoothstep(0.12, 0.95, vE + 0.55*(n - 0.5)), vK)); }`}));
-    [this.shore, this.mask, this.surf, this.foam, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
+    // Replace the flat basemap depth only within the opening. Below-grade
+    // towpaths, arch soffits and pier faces can then pass the city depth test.
+    for(const obj of [this.surf,this.bank]){
+      obj.material.depthTest=true;
+      obj.material.depthWrite=true;
+      obj.material.depthFunc=THREE.AlwaysDepth;
+    }
+    this.shade=new THREE.Mesh(empty(),new THREE.MeshBasicMaterial({...base,side:THREE.DoubleSide,color:0x10232b,opacity:.31,transparent:true}));
+    [this.shore, this.mask, this.surf, this.foam, this.shade, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
     this.scene.children.forEach(o => { o.material.transparent = true; });       // one queue: drawn strictly in this order
+    this.channelPass=true;
+    WATER.key=null;
+    this.bridgeMat=new THREE.MeshLambertMaterial({...base,depthTest:true,depthWrite:true,vertexColors:true,side:THREE.DoubleSide,transparent:true});
+    cityLights(this);
     this.renderer = new THREE.WebGLRenderer({canvas:m.getCanvas(), context:gl, antialias:true});
     this.renderer.autoClear = false;
   },
@@ -263,18 +327,43 @@ const waterLayer = {
     const o = maplibregl.MercatorCoordinate.fromLngLat(c, 0), m0 = o.meterInMercatorCoordinateUnits();
     if (!WATER.G) WATER.G = mercOrigin(12.375, 51.34);
     const G = WATER.G, k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0;
-    if (WATER.dirty && now - WATER.at > 700){
+    if(!WATER.data)return;
+    const key=channelBounds().join();
+    if(key!==WATER.key)WATER.dirty=true;
+    if (WATER.dirty && (!WATER.key||now - WATER.at > 240)){
+      WATER.key=key;
       WATER.dirty = false; WATER.at = now;
       const g = waterGeometry();
-      for (const [mesh, arr] of [[this.mask, g.top], [this.bank, g.wall], [this.foam, g.foam], [this.shore, g.shore]]){
+      if(this.spans){this.scene.remove(this.spans);this.spans.geometry.dispose();this.spans=null;}
+      if(BRIDGES.recessed){
+        const [x0,y0,x1,y1]=channelBounds();
+        const list=BRIDGES.recessed.filter(it=>{
+          const [i,j]=channelCell(...it.p[0]);
+          return i>=x0&&i<=x1&&j>=y0&&j<=y1;
+        });
+        if(list.length){
+          this.spans=buildBridgeMesh(this,list);
+          this.spans.renderOrder=8;
+          this.spans.frustumCulled=false;
+          this.scene.add(this.spans);
+        }
+      }
+      for (const [mesh, arr] of [[this.shade,g.shade],[this.surf,g.surface],[this.mask, g.top], [this.bank, g.wall], [this.foam, g.foam], [this.shore, g.shore]]){
         mesh.geometry.dispose(); mesh.geometry = new THREE.BufferGeometry();
         mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
       }
+      this.bank.geometry.setAttribute("level",new THREE.Float32BufferAttribute(g.level,1));
+      this.foam.geometry.setAttribute("elevation",new THREE.Float32BufferAttribute(g.foamD,1));
       this.bank.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.kind, 1)); this.shore.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.shoreK, 1));
-    } else if (WATER.dirty) setTimeout(() => map.triggerRepaint(), 720);
+    } else if (WATER.dirty&&!WATER.timer) WATER.timer=setTimeout(()=>{WATER.timer=0;map.triggerRepaint();},260);
     if (!this.mask.geometry.attributes.position?.count) return;
-    for (const mesh of [this.mask, this.bank, this.foam, this.shore]) mesh.matrix.makeScale(k, k, k).setPosition(gx, gy, 0);
-    this.surf.matrix.makeScale(16000, 16000, 1).setPosition(0, 0, -WATER.depth);
+    for (const mesh of [this.shade, this.surf, this.mask, this.bank, this.foam, this.shore]) mesh.matrix.makeScale(k, k, k).setPosition(gx, gy, 0);
+
+    if(this.spans){
+      applyAtmosphereToScene(this);
+      const B=BRIDGES.O,s=B.m/m0;
+      this.spans.matrix.makeScale(s,s,s).setPosition((B.x-o.x)/m0,(o.y-B.y)/m0,0);
+    }
     if (POV.on){ const p = mercLocal(G, POV.lon, POV.lat); this.pv = [gx + p[0]*k, gy + p[1]*k, POV.z]; }
     // camera position in metres around the map centre
     const tr = map.transform, ppm = 512*2**z/(40075016*Math.cos(c.lat*Math.PI/180));

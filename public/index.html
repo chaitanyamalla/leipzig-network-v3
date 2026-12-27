@@ -1073,13 +1073,29 @@ const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.80,0.79,0.
 const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0.59,0.60], BR_BANK = [0.52,0.64,0.44],
       BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.52,0.48,0.43], BR_WALL = [0.74,0.70,0.63],
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
-fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
+Promise.all([
+  fetch("bridges.json").then(r=>r.json()),
+  fetch("water-crossings.json").then(r=>r.json()).catch(()=>null)
+]).then(([d,water])=>{
+  brDecode(d.items);
+  if(water&&water.count===d.items.length){
+    BRIDGES.waterStats=water.stats;
+    for(const [i,cut] of Object.entries(water.trim)){
+      const remove=new Set(cut);
+      d.items[i].t=d.items[i].t.filter((_,k)=>!remove.has(Math.floor(k/3)));
+    }
+    for(const [i,feet] of Object.entries(water.feet))d.items[i].d=feet;
+    BRIDGES.recessed=water.recessed.map(i=>d.items[i]).concat(water.extra);
+    brDecode(water.extra);
+    d.items.push(...water.extra);
+    BRIDGES.shade=water.shade;
+  }
   if (!d) return;
   // Superseded site mesh from build_hill.py. Identify the two records
-  // before delta decoding, without removing banks elsewhere in the city.
-  d.items=d.items.filter(it=>!(it.b===11&&((it.c==="hill"&&it.q[0]===12414357&&it.q[1]===51311101)||
-    (it.c==="bank"&&it.q[0]===12412085&&it.q[1]===51313886))));
-  brDecode(d.items); BRIDGES.items = d.items; brIndex(); if (typeof WATER !== "undefined") WATER.dirty = true; TREES.chunks.clear(); TREES.listKey = ""; repaint();
+  // after delta decoding, without removing banks elsewhere in the city.
+  d.items=d.items.filter(it=>!(it.b===11&&((it.c==="hill"&&it.p[0][0]===12.414357&&it.p[0][1]===51.311101)||
+    (it.c==="bank"&&it.p[0][0]===12.412085&&it.p[0][1]===51.313886))));
+  BRIDGES.items = d.items; brIndex(); if (typeof WATER !== "undefined") WATER.dirty = true; TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
 const PLACES = {ready:false, fit:new Map(), roofs:[], grid:new Map()};
@@ -1117,8 +1133,8 @@ function brIndex(){
   for (const it of BRIDGES.items){
     if (it.b === 11 || it.b === 13){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
     it.xy = it.p.map(p => brXY(p[0], p[1]));
-    if (it.b >= 3 && it.b !== 8 && it.b !== 19) continue;         // rivers stay low
-    const pad = it.k === "road" ? it.w/2 + 2 : 4;
+    if (it.b >= 3 && it.b !== 8 && it.b !== 19 && it.b!==21) continue;         // rivers stay low
+    const pad = it.b===21 ? it.w/2+13 : it.k === "road" ? it.w/2 + 2 : 4;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
@@ -1224,6 +1240,106 @@ function exLedge(lon, lat, ahead){
   if (!ahead) return false;
   const h = EX.heading*Math.PI/180, a = Math.sign(EX.speed || 1)*ahead, dx = Math.sin(h)*a/C_KX, dy = Math.cos(h)*a/C_KY; return off(lon + dx, lat + dy) > 0.9 && off(EX.lon + dx, EX.lat + dy) <= 0.9;
 }
+// Coordinates in the local bridge frame. Cut stone springers, spandrels,
+// deck fascia and truss members all follow the traffic deck's grade.
+function riverSpan(it,quad,fence){
+  const dark=[.30,.32,.32],cap=[.80,.76,.66],granite=[.51,.49,.45],joint=[.34,.32,.30];
+  if(it.b===22){
+    for(let i=1;i<it.xy.length;i++){
+      const p=it.xy[i-1],q=it.xy[i],a=it.p[i-1][2],b=it.p[i][2];
+      for(const [lo,hi,col] of [[-it.d,-it.d+.44,dark],[-it.d+.44,null,granite],[null,0,cap]]){
+        quad([...p,lo??a-1.42],[...q,lo??b-1.42],[...q,hi===0?b-.28:hi??b-1.42],[...p,hi===0?a-.28:hi??a-1.42],col);
+      }
+    }
+    return;
+  }
+  const [a,b]=it.xy, dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),w=it.w/2;
+  const z=it.p[0][2],dz=it.p[1][2]-z;
+  const grade=t=>{
+    if(!it.grade||t<=0||t>=1)return z+t*dz;
+    const j=Math.floor(t*16),f=t*16-j;
+    return it.grade[j]*(1-f)+it.grade[j+1]*f;
+  };
+  const at=(t,u,h)=>[a[0]+dx*t-dy*u/L,a[1]+dy*t+dx*u/L,grade(t)+h];
+  const arch=it.form==="arch",truss=it.form==="truss",rail=it.k==="rail",path=it.k==="path";
+  const H=Math.min(it.d+z+Math.min(dz,0)-.44,rail?1.45:path?.74:1.04);
+  const rise=arch?Math.min(L*.24,(it.d+z+Math.min(dz,0)-H)*.78):0;
+  const box=(i,j,m,n,lo,hi,col)=>{
+    for(const [t,u,v,r] of [[i,m,j,m],[j,m,j,n],[j,n,i,n],[i,n,i,m]])
+      quad(at(t,u,lo),at(v,r,lo),at(v,r,hi),at(t,u,hi),col);
+    quad(at(i,m,hi),at(j,m,hi),at(j,n,hi),at(i,n,hi),col);
+  };
+  const beam=(t,h,r,k,u,hue,size)=>{
+    const x=(r-t)*L,y=k-h,l=Math.hypot(x,y),s=size*y/l/L,v=-size*x/l;
+    const P=(f,e,g)=>at(f?s+r:s+t,u+g,(f?k:h)+e);
+    for(const g of [size,-size])
+      quad(P(0,v,g),P(1,v,g),at(r-s,u+g,k-v),at(t-s,u+g,h-v),hue);
+    for(const f of [-1,1])
+      quad(at(t+s*f,u-size,h+v*f),at(r+s*f,u-size,k+v*f),at(r+s*f,u+size,k+v*f),at(t+s*f,u+size,h+v*f),hue);
+  };
+  const stone=arch?[.50,.36,.28]:granite;
+  for(const end of [0,1]){
+    const low=-it.d-z-dz*end;
+    const dir=end?1:-1;
+    box(end,end+dir*Math.min(.16,1.35/L),-w,w,low,-.25,stone);
+    box(end-dir*.09/L,end+dir*1.1/L,-w-.12,w+.12,low,low+.38,dark);
+    if(arch)box(end-dir*.13/L,end+dir*1.2/L,-w-.12,w+.12,-H-rise-.32,-H-rise,cap);
+  }
+  if(arch){
+    // Elliptical intrados. Individual voussoirs follow the ring around the opening.
+    const n=32;
+    const arc=i=>[(1-Math.cos(i*Math.PI/n))/2,-H-rise*(1-Math.sin(i*Math.PI/n))];
+    for(let i=0;i<n;i++){
+      const [t,h]=arc(i),[r,k]=arc(i+1);
+      quad(at(t,-w,h),at(t,w,h),at(r,w,k),at(r,-w,k),joint);
+      for(const s of [-1,1]){
+        const u=s*w;
+        quad(at(t,u,h),at(r,u,k),at(r,u,-.21),at(t,u,-.21),stone);
+        const block=i%3===0?[.78,.68,.55]:[.86,.76,.62];
+        beam(t,h+.19,r,k+.19,u,block,.195);
+        beam(t,h+.19,t+(r-t)*.05,h+.19+(k-h)*.05,u,joint,.2);
+      }
+    }
+    for(let i=0;i<16;i++)box(i/16,(i+1)/16,-w-.12,w+.12,-.38,-.1,cap);
+  }
+  for(const s of [-1,1]){
+    const u=s*w;
+    if(it.new||arch){
+      for(let i=0;i<16;i++)box(i/16,(i+1)/16,u-.11,u+.11,-.20,.15,cap);
+      if(path&&arch){
+        for(let i=0;i<16;i++){
+          const t=i/16,r=t+1/16;
+          fence(at(t,u,.15),at(r,u,.15),1.03);
+          for(let j=0;j<6;j++){
+            const start=t+j/96;
+            quad(at(start,u,.15),at(start+.035/L,u,.15),at(start+.035/L,u,1.14),at(start,u,1.14),dark);
+          }
+        }
+      }else if(it.new)fence(at(0,u,.15),at(1,u,.15),1.03);
+    }
+    if(!arch){
+      box(0,1,u-.045,u+.045,-H,-.24,rail?[.32,.37,.38]:[.54,.56,.54]);
+      box(0,1,u-.1,u+.1,-H-.06,-H+.09,dark);
+      box(0,1,u-.09,u+.09,-.27,-.11,cap);
+    }
+    if(!truss)continue;
+    const iron=[.53,.215,.106],flange=[.69,.325,.174],v=u*.68;
+    const crown=t=>3.42+2.55*4*t*(1-t);
+    for(let i=0;i<=10;i++){
+      const t=i/10,r=t+.1;
+      beam(t,0,t,crown(t),v,iron,.12);
+      if(i===10)break;
+      beam(t,crown(t),r,crown(r),v,flange,.17);
+      beam(t,0,r,0,v,iron,.16);
+      beam(t,i<5?crown(t):0,r,i<5?0:crown(r),v,iron,.091);
+      for(const h of [.48,.87])beam(t,h,r,h,u,iron,.032);
+    }
+  }
+  if(truss)for(const t of [.2,.4,.6,.8]){
+    const h=3.42+2.55*4*t*(1-t);
+    box(t-.003,t+.003,-w*.68,w*.68,h-.17,h+.05,[.48,.21,.13]);
+  }
+}
 function buildBridgeMesh(L, list){
   const P = [], C = [];
   const tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...col); };
@@ -1240,6 +1356,7 @@ function buildBridgeMesh(L, list){
   const BED = {rail:[0.52,0.48,0.43], tram:[0.54,0.51,0.47], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.92);
   const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], wall:BR_WALL, hill:[0.61,0.72,0.51], walk:[0.80,0.785,0.75]};
   for (const it of list){
+    if(it.b===21||it.b===22){riverSpan(it,quad,fence);continue;}
     if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
       for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
         for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
@@ -1380,7 +1497,7 @@ function buildBridgeMesh(L, list){
     }
     if (it.b === 12){                                              // piers
       const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
-      it.xy.forEach(([x, y], i) => { const z = it.p[i][2] - t + 0.05, z0 = it.d[i]/50 - 0.2, a = it.a[i], c = Math.cos(a)*0.45, s = Math.sin(a)*0.45, w = it.w/2*0.7, vx = -Math.sin(a), vy = Math.cos(a), one = it.w < 5;
+      it.xy.forEach(([x, y], i) => { if(it.d[i]===null)return; const z = it.p[i][2] - t + 0.05, z0 = it.d[i]/50 - 0.2, a = it.a[i], c = Math.cos(a)*0.45, s = Math.sin(a)*0.45, w = it.w/2*0.7, vx = -Math.sin(a), vy = Math.cos(a), one = it.w < 5;
         for (const m of one ? [0] : w > 5 ? [-0.8, 0, 0.8] : [-0.65, 0.65]){ const cx = x + vx*w*m, cy = y + vy*w*m, e = one ? w*0.8 : 0.5, q = [[cx + c + vx*e, cy + s + vy*e], [cx - c + vx*e, cy - s + vy*e], [cx - c - vx*e, cy - s - vy*e], [cx + c - vx*e, cy + s - vy*e]];
           for (let k = 0; k < 4; k++) quad([...q[k], z0], [...q[(k+1) % 4], z0], [...q[(k+1) % 4], z], [...q[k], z], BR_SIDE); }
         if (!one){ const e = w + 0.5, q = [[x + c + vx*e, y + s + vy*e], [x - c + vx*e, y - s + vy*e], [x - c - vx*e, y - s - vy*e], [x + c - vx*e, y + s - vy*e]]; for (let k = 0; k < 4; k++) quad([...q[k], z - 0.7], [...q[(k+1) % 4], z - 0.7], [...q[(k+1) % 4], z], [...q[k], z], BR_SIDE); }          // the beam across
@@ -1494,6 +1611,7 @@ function buildBridgeMesh(L, list){
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, L.bridgeMat || (L.bridgeMat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide})));
   mesh.renderOrder = 5; mesh.matrixAutoUpdate = false;
+  if(L.channelPass)return mesh;
   // only what stands above the street throws a shadow on it, not the floor and walls of a cutting
   const SP = []; for (let i = 0; i < P.length; i += 9) if (Math.max(P[i+2], P[i+5], P[i+8]) > 0.4) for (let q = 0; q < 9; q++) SP.push(q % 3 === 2 ? Math.max(0, P[i+q]) : P[i+q]);
   const gs = new THREE.BufferGeometry(); gs.setAttribute("position", new THREE.Float32BufferAttribute(SP, 3));
@@ -2805,6 +2923,7 @@ function chunkTrees(cx, cy, bucket){
   const areas = bucket.filter(a => a.kind > 0), water = bucket.filter(a => a.kind === 0), out = [];
   if (TREES.real){
     for (const [lon, lat, h, family, diameter, stem] of realTrees(cx, cy)){
+      if(channelDepth(lon,lat)!==null||onDeck(lon,lat,10))continue;
       const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0), a = Math.round(lon*1e6), b = Math.round(lat*1e6);
       out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
                 h:family<8?h:h*(.90+.20*hash2(a,b,3)), family, diameter, stem, conif:family===1 || (family===9 && h>5 && hash2(a,b,4)<.7), rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
@@ -2828,7 +2947,7 @@ function chunkTrees(cx, cy, bucket){
         if (seen.has(key) || hash2(ix, iy, sp) > a.fill) continue;
         const lon = (ix + 0.15 + 0.7*hash2(ix, iy, sp + 1))*sp/TREE_KX, lat = (iy + 0.15 + 0.7*hash2(ix, iy, sp + 2))*sp/TREE_KY;
         if (lon < x0 || lon >= x1 || lat < y0 || lat >= y1) continue;
-        if (!inPoly(lon, lat, a.p) || (!allIn && !inCity(lon, lat)) || wet(lon, lat)) continue;
+        if (!inPoly(lon, lat, a.p) || (!allIn && !inCity(lon, lat)) || wet(lon, lat) || channelDepth(lon,lat)!==null || onDeck(lon,lat,10)) continue;
         seen.add(key);
         const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
         out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
@@ -2883,6 +3002,18 @@ function offRoad(list){
   for (const t of list) t.z = groundZ(t.lon, t.lat) || 0;                 // on the slope of a cutting or bank
   if (typeof segAt !== "function" || !CITYLOOK.s.seg) return list;
   return list.filter(t => {
+    if(t.lon>12.301&&t.lon<12.343&&t.lat>51.325&&t.lat<51.334){
+      if(segAt(t.lon*TREE_KX,t.lat*TREE_KY,1.3,r=>r.kind==="path"))return false;
+      // The cadastral canopy centre can overhang the lowered towpath.
+      if(BRIDGES.O){
+        const [x,y]=brXY(t.lon,t.lat);
+        for(const s of BRIDGES.grid.get(Math.floor(x/BR_G)+","+Math.floor(y/BR_G))||[]){
+          if(s.k!=="path"||!s.prof||Math.min(s.az,s.bz)>-.6)continue;
+          const q=clamp((x-s.ax)*s.dx+(y-s.ay)*s.dy,0,s.len);
+          if(Math.hypot(x-s.ax-q*s.dx,y-s.ay-q*s.dy)<4)return false;
+        }
+      }
+    }
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
     x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path") || segAt(x, y, (t.diameter ? .42*t.diameter : .28*t.h) + 0.2, isTrack)) return false;          // nor its crown over a track
