@@ -487,6 +487,7 @@
   <label style="display:block;margin-bottom:6px">Base map<br>
     <select id="baseMap" style="width:100%;margin-top:3px"></select></label>
   <label><input type="checkbox" id="opt3d" checked> 3D buildings</label>
+  <label>Trees <select id="optTrees"><option value="light" selected>Light canopy</option><option value="full">Full canopy</option><option value="off">Hide trees</option></select></label>
   <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
   <label><input type="checkbox" id="optAir" checked> Aerial imagery</label>
@@ -571,7 +572,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Timetable, not GPS":"Fahrplan, kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Aerial imagery":"Luftbilder", "Golden hour":"Abendlicht", "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
+  "Light canopy":"Lichte Kronen", "Full canopy":"Dichte Kronen", "Hide trees":"Ausblenden", "Aerial imagery":"Luftbilder", "Golden hour":"Abendlicht", "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
   "Base map":"Grundkarte", "Positions are calculated from the timetable":"Positionen aus dem Fahrplan berechnet",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -1790,7 +1791,7 @@ function buildColliders(){
   }
   // tree trunks: small solid squares
   for (const t of TREES.list){
-    const x = (t.lon - COL.lon0)*COL.kx, y = (t.lat - COL.lat0)*COL.ky, r = 0.35 + t.h*0.02;
+    const x = (t.lon - COL.lon0)*COL.kx, y = (t.lat - COL.lat0)*COL.ky, r = .10 + t.h*.016;
     if (Math.abs(x) > R || Math.abs(y) > R) continue;
     const id = COL.polys.push({rings:[[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]],
                                x0:x - r, y0:y - r, x1:x + r, y1:y + r}) - 1;
@@ -2570,14 +2571,20 @@ function maybeRebuildShadows(){
    frame, nearest first - so trees fill the view while you move, without stalls. Crowns sway
    on the GPU (each tree in its own rhythm, more in rain), carry snow on top in winter
    weather, and cast shadows in sunshine. Trunks are solid in the walk/drive mode. */
+try { $("optTrees").value=localStorage.getItem("lnr-trees")||"light" } catch(e){}
+if(!$("optTrees").value)$("optTrees").value="light";
+$("optTrees").onchange=()=>{
+  try { localStorage.setItem("lnr-trees",$("optTrees").value) } catch(e){}
+  TREES.chunks.clear(); TREES.listKey=""; TREES.dirty=true; COL.stale=true; repaint();
+};
 const TREES = {chunks:new Map(), feat:null, featVer:0, featAt:0, featDirty:true,
                list:[], listKey:"", dirty:false, order:[], G:null, lastUpload:0, repaintAt:0, cpu:0,
-               time:{value:0}, wind:{value:null}, snow:{value:0}};
+               time:{value:0}, wind:{value:null}, snow:{value:0}, clearView:{value:1}};
 const TREE_MINZ = 14, TREE_SWAYZ = 15.3, TREE_CHUNK = 400;
 const TREE_KX = 111320*Math.cos(51.34*Math.PI/180), TREE_KY = 110540;
 map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) TREES.featDirty = true; });
 function treesOn(){
-  return state.opts.buildings3d && map.getZoom() >= TREE_MINZ && !!vectorSrc && !!map.getSource(vectorSrc);
+  return $("optTrees").value!=="off" && state.opts.buildings3d && map.getZoom() >= TREE_MINZ && !!vectorSrc && !!map.getSource(vectorSrc);
 }
 function hash2(a, b, s){
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1274126177);
@@ -2682,7 +2689,7 @@ function chunkTrees(cx, cy, bucket){
   return out;
 }
 // each square's trees as ready-made instance matrices and colours, relative to the fixed point G
-const TREE_GREEN = {leafy:[[0.10, 0.24, 0.16], [0.37, 0.48, 0.19]], conifer:[[0.15, 0.31, 0.20], [0.21, 0.39, 0.24]]};
+const TREE_GREEN = {leafy:[[.29,.49,.25],[.63,.69,.32]], conifer:[[.24,.43,.28],[.39,.55,.31]]};
 const _tm = {m4:null, q:null, e:null, v:null, s:null};
 // density by distance from the view centre: full near, thinner farther (tiny on screen there)
 const TREE_LEVELS = [1, 0.5, 0.3, 0.16, 0.08, 0.04];
@@ -2691,11 +2698,12 @@ function packTrees(trees){
   if (!_tm.m4){ _tm.m4 = new THREE.Matrix4(); _tm.q = new THREE.Quaternion(); _tm.e = new THREE.Euler(); _tm.v = new THREE.Vector3(); _tm.s = new THREE.Vector3(); }
   const {m4, q, e, v, s} = _tm, G = TREES.G;
   trees.sort((a, b) => a.tint - b.tint);           // random order: any first part is an even thinning
+  const canopy=$("optTrees").value==="full"?1.38:.93;
   const nC = trees.filter(t => t.conif).length, nL = trees.length - nC;
   const P = {trees, trunk:new Float32Array(trees.length*16), leafy:new Float32Array(nL*16), conifer:new Float32Array(nC*16),
              leafyC:new Float32Array(nL*3), coniferC:new Float32Array(nC*3), n:{leafy:0, conifer:0}};
   trees.forEach((t, i) => {
-    const k = t.mk/G.m, w = t.h*(t.conif ? 0.9 : 1.05)*Math.min(1, Math.pow(15/t.h, 0.4));      // tall trees are slimmer
+    const k = t.mk/G.m, w = t.h*canopy*(.9+.16*Math.cos(t.rot))*Math.min(1, Math.pow(15/t.h, 0.4));      // tall trees are slimmer
     v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, (t.z || 0)*k); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
     m4.compose(v, q, s); m4.toArray(P.trunk, i*16);
     const kind = t.conif ? "conifer" : "leafy", [a, b] = TREE_GREEN[kind], j = P.n[kind]++;
@@ -2723,7 +2731,7 @@ function offRoad(list){
 }
 // called every frame: work out a few squares (time budget), then show the nearest ones
 function maybeRebuildTrees(){
-  if (!treesOn()){ if (TREES.list.length){ TREES.list = []; TREES.order = []; TREES.listKey = ""; TREES.dirty = true; } return; }
+  if (!treesOn()){ if (TREES.list.length){ TREES.list = []; TREES.order = []; TREES.listKey = ""; TREES.dirty = true; COL.stale=true; } return; }
   const t0 = performance.now(), phone = innerWidth <= 700;
   if (!TREES.feat || (TREES.featDirty && t0 - TREES.featAt > 700)) treeFeatures();
   // distances count from the ground just in front of the viewer (bottom of the screen), so a
@@ -2795,27 +2803,92 @@ function mergeGeos(list){
   const m = new THREE.BufferGeometry(); m.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   m.computeVertexNormals(); return m;                  // flat faces: the low-poly look
 }
-// one tree is 1 unit tall here (z up); each instance scales it to its height. Few faces.
+// One reusable cutout of a spray of leaves. The small gaps are transparent
+// all the way through to the scene and the same mask filters sunlight.
+function leafSpray(){
+  const c=document.createElement("canvas"); c.width=c.height=512;
+  const ctx=c.getContext("2d");
+  let seed=9317;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  ctx.lineCap="round";
+  function twig(x,y,angle,len,level){
+    const u=x+len*Math.sin(angle), v=y-len*Math.cos(angle);
+    ctx.strokeStyle="#716344";ctx.lineWidth=.85+level*.85;
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+    if(level){
+      for(const f of [-1,0,1])twig(u,v,angle*.76+f*(.36+random()*.62)+(random()-.5)*.4,len*(.63+random()*.17),level-1);
+      return;
+    }
+    const shade=135+random()*76;
+    for(let i=0;i<20;i++){
+      const a=random()*Math.PI*2,r=Math.sqrt(random())*43;
+      const l=Math.round(Math.min(255,shade+random()*59));
+      ctx.fillStyle='rgb('+l+','+l+','+Math.round(.89*l)+')';
+      ctx.beginPath();ctx.ellipse(u+r*Math.sin(a),v+r*Math.cos(a),3+random()*4,7+random()*7,a+.4,0,2*Math.PI);ctx.fill();
+    }
+  }
+  twig(256,508,0,119,4);
+  return new THREE.CanvasTexture(c);
+}
+// Local Z is up. Sprays face different directions so the canopy stays
+// open from the side, from the cab, and when looking down on a park.
 function treeGeometries(){
-  const up = g => g.rotateX(Math.PI/2);
-  const trunk = mergeGeos([up(new THREE.CylinderGeometry(0.032, 0.05, 0.5, 5, 1, true)).translate(0, 0, 0.25)]);
-  const leafy = mergeGeos([new THREE.IcosahedronGeometry(1, 1).scale(0.29, 0.29, 0.31).translate(0, 0, 0.67),
-                           new THREE.IcosahedronGeometry(1, 0).scale(0.21, 0.21, 0.2).translate(0.15, -0.09, 0.5),
-                           new THREE.IcosahedronGeometry(1, 0).scale(0.19, 0.19, 0.18).translate(-0.15, 0.1, 0.52)]);
-  const conifer = mergeGeos([up(new THREE.ConeGeometry(0.26, 0.5, 7, 1, true)).translate(0, 0, 0.42),
-                             up(new THREE.ConeGeometry(0.2, 0.42, 7, 1, true)).translate(0, 0, 0.62),
-                             up(new THREE.ConeGeometry(0.13, 0.32, 7, 1, true)).translate(0, 0, 0.82)]);
-  return {trunk, leafy, conifer};
+  const limbs=[],up=new THREE.Vector3(0,1,0);
+  function branch(a,b,r,s){
+    const d=b.clone().sub(a),c=a.clone().lerp(b,.5);
+    const g=new THREE.CylinderGeometry(s,r,d.length(),5,1,true);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up,d.normalize())));
+    limbs.push(g.translate(c.x,c.y,c.z));
+  }
+  const point=(z,r=0,a=0)=>new THREE.Vector3(r*Math.cos(a),r*Math.sin(a),z);
+  branch(point(0),point(.64),.018,.007);
+  branch(point(.64),point(.84),.007,.0015);
+  function sprays(pine){
+    const pos=[],uv=[],norm=[];
+    for(let i=0;i<10;i++){
+      const a=i*2.39996, f=i/9;
+      const base=pine ? .32+.055*i : .39+.023*i;
+      const spread=pine ? .18-.13*f : .12+.058*Math.sin(5*f)-.055*f;
+      const tip=point(pine?base+.045:.565+.023*i,spread*.64,a);
+      if(!pine && i<7)branch(point(base),tip,.0065,.002);
+      const root=pine||i>=7?point(base):point(base).lerp(tip,.66);
+      const top=point(pine?base+.18:.84+.16*f+.043*Math.sin(8*i),spread*1.18,a);
+      const width=pine ? .17-.107*f : .17-.027*f;
+      const lateral=point(.024*Math.sin(a),width,a+1.57+.32*Math.sin(i));
+      for(const [x,y] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]){
+        const p=(y?top:root).clone().addScaledVector(lateral,2*x-1);
+        pos.push(p.x,p.y,p.z);uv.push(x,y);
+        const n=new THREE.Vector3(p.x,p.y,.045+y*.13).normalize();
+        norm.push(n.x,n.y,n.z);
+      }
+    }
+    const g=new THREE.BufferGeometry();
+    for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['normal',norm,3]])g.setAttribute(name,new THREE.Float32BufferAttribute(data,size));
+    return g;
+  }
+  const leafy=sprays(false),conifer=sprays(true);
+  return {trunk:mergeGeos(limbs),leafy,conifer};
 }
 // sway: the top of the tree moves with the wind, each tree in its own rhythm.
 // snow: lies on the upward faces of the crowns (white on top, some on the sides)
 function swayMaterial(color, crown){
   const m = new THREE.MeshLambertMaterial({color, side:THREE.DoubleSide});
+  if(crown){m.map=crown;m.alphaTest=.37}
+  m.customProgramCacheKey=()=>crown?"leaf-sprays":"bark";
   m.onBeforeCompile = sh => {
     sh.uniforms.uTime = TREES.time; sh.uniforms.uWind = TREES.wind; sh.uniforms.uSnow = TREES.snow;
-    sh.vertexShader = "uniform float uTime; uniform vec3 uWind; varying vec3 vLeaf; varying float vUp;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
-      vUp = normal.z; vLeaf=position;
+    sh.uniforms.uClearView=TREES.clearView;
+    sh.vertexShader = "uniform float uClearView; varying float vCover; uniform float uTime; uniform vec3 uWind; varying vec3 vLeaf; varying float vUp;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vUp = normal.z; vLeaf=position; vCover=1.;
       #ifdef USE_INSTANCING
+        // Fade large foreground trees by their size on screen. Use one
+        // coverage value for all branches and leaves of the same tree.
+        vec4 pivot=projectionMatrix*modelViewMatrix*(instanceMatrix*vec4(0.,0.,.70,1.));
+        float focal=length(vec3(projectionMatrix[0].y,projectionMatrix[1].y,projectionMatrix[2].y));
+        float height=.5*focal*instanceMatrix[2].z/max(.00001,pivot.w);
+        float centre=1.-smoothstep(.48,1.23,abs(pivot.x)/max(.00001,pivot.w));
+        vCover=1.-uClearView*centre*smoothstep(.28,.55,height);
+
         vec2 c0 = normalize(instanceMatrix[0].xy), c1 = normalize(instanceMatrix[1].xy);
         float ph = atan(c0.y, c0.x)*3.0;
         float sw = sin(uTime*1.25 + ph)*0.65 + sin(uTime*2.7 + ph*1.9)*0.3 + 0.35;
@@ -2823,32 +2896,34 @@ function swayMaterial(color, crown){
         vec2 off = uWind.xy*(sw*uWind.z*tz*tz);
         transformed.x += dot(off, c0); transformed.y += dot(off, c1);
       #endif`);
-    sh.fragmentShader = "uniform float uSnow; varying vec3 vLeaf; varying float vUp;\n" + sh.fragmentShader.replace("#include <color_fragment>",
+    sh.fragmentShader = "varying float vCover; uniform float uSnow; varying vec3 vLeaf; varying float vUp;\n" + sh.fragmentShader.replace("#include <color_fragment>",
       crown ? `#include <color_fragment>
-      vec3 p=vLeaf*vec3(19.,23.,17.);
-      float tuft=sin(p.x+cos(p.y))*sin(p.y+p.z)*cos(p.z+p.x);
-      float leaf=fract(sin(dot(floor(p*4.),vec3(3.21,6.12,8.52)))*419.33);
-      float closeup=1.-smoothstep(.2,1.3,length(fwidth(p)));
-      diffuseColor.rgb *= .55+.60*smoothstep(.22,.94,vLeaf.z)+.38*tuft+.35*(leaf-.5)*closeup;
-      diffuseColor.rgb += vec3(.08,.063,.01)*max(0.,tuft+vUp*.65);
+      diffuseColor.rgb *= (.79+.43*smoothstep(.32,.98,vLeaf.z))/max(.48,diffuseColor.a);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 1.0), uSnow*clamp(0.45 + 0.75*vUp, 0.0, 1.0));`
             : "#include <color_fragment>");
+    sh.fragmentShader=sh.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+      if(vCover<1. && fract(dot(gl_FragCoord.xy,vec2(.75488,.56984)))>=vCover)discard;`);
+    if(crown)sh.fragmentShader=sh.fragmentShader.replace("#include <alphatest_fragment>","#include <alphatest_fragment>\n diffuseColor.a=1.;");
   };
   return m;
 }
 function buildTreeMeshes(L){
-  const g = treeGeometries(), cap = 7200;
+  const g = treeGeometries(), leaf=leafSpray(), cap = 7200;
   TREES.wind.value = new THREE.Vector3(0.8, 0.6, 0.05);
   const make = (geo, mat, order) => {
     const m = new THREE.InstancedMesh(geo, mat, cap);
     m.frustumCulled = false; m.renderOrder = order; m.count = 0; m.visible = false; L.scene.add(m); return m;
   };
   const T = {trunk:make(g.trunk, swayMaterial(0x6b4a33, false), 8),
-             leafy:make(g.leafy, swayMaterial(0xffffff, true), 8),
-             conifer:make(g.conifer, swayMaterial(0xffffff, true), 8)};
+             leafy:make(g.leafy, swayMaterial(0xffffff, leaf), 8),
+             conifer:make(g.conifer, swayMaterial(0xffffff, leaf), 8)};
   for (const k of ["leafy", "conifer"]) T[k].instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3);
   // shadows: the same crowns (same instance data), flattened along the sun by their mesh matrix
-  T.sLeafy = make(g.leafy, L.shadowMat, 2); T.sConifer = make(g.conifer, L.shadowMat, 2);
+  const shade=L.shadowMat.clone(); shade.map=leaf;
+  shade.onBeforeCompile=sh=>{
+    sh.fragmentShader=sh.fragmentShader.replace("#include <map_fragment>", "if(texture2D(map,vUv).a<.45)discard;");
+  };
+  T.sLeafy = make(g.leafy, shade, 2); T.sConifer = make(g.conifer, shade, 2);
   T.sLeafy.instanceMatrix = T.leafy.instanceMatrix; T.sConifer.instanceMatrix = T.conifer.instanceMatrix;
   T.sLeafy.matrixAutoUpdate = T.sConifer.matrixAutoUpdate = false;
   return T;
@@ -2857,6 +2932,9 @@ function placeTrees(L, o, m0, castShadows){
   const T = L.trees, on = treesOn() && TREES.list.length > 0;
   for (const k of ["trunk", "leafy", "conifer", "sLeafy", "sConifer"]) T[k].visible = on;
   if (!on) return;
+  // Keep obstacles visible when the player is steering or walking.
+  TREES.clearView.value=$("optTrees").value==="light" ? (EX.on&&!EX.ride ? .42 : 1) : 0;
+  T.sLeafy.material.opacity=L.shadowMat.opacity*.64;
   const sway = map.getZoom() >= TREE_SWAYZ;
   TREES.time.value = performance.now()/1000;
   TREES.wind.value.z = sway ? 0.05 + 0.07*(atm.wet || 0) - 0.015*(atm.snow || 0) : 0;
@@ -3760,8 +3838,8 @@ function withCum(pts){
 // Where a trip halts at stop i: the end of the arriving section or the start of the
 // departing one, whichever lies closer to the platform; both sections meet there.
 // ---------- Hand-edited sections (the line editor, /admin -> overrides.json) ----------
-// A section (the path between two stops) can be drawn by hand; it is then used exactly as
-// drawn (no snapping), and its ends are where the vehicle halts at those two stops.
+// Hand-drawn sections retain their anchors. A mapped curve may be inserted
+// between them, and adjacent legs share the same stopping point.
 const OVR = {sections:new Map(), base:{version:1, sections:{}}};
 const ovStopKey = s => s[2].toFixed(5) + "," + s[3].toFixed(5);
 function ovKey(type, a, b){ return type + "|" + ovStopKey(a) + ">" + ovStopKey(b); }
@@ -4330,8 +4408,8 @@ function missingRail(a,b){
   }
   railGaps.set(key,best);return best;
 }
-const joints=new WeakMap(), repaired=new WeakMap();
-function trackSpan(kind,A,B,length,via){
+const joints=new WeakMap(), repaired=new WeakMap(), edgeMismatch=new WeakMap();
+function trackSpan(kind,A,B,length,via,tolerance=kind==="rail"?14:5,slack=Math.max(7,.09*length)){
   const near=p=>snapAll(kind,p[0]*SNAP_KX,p[1]*SNAP_KY,.65).sort((a,b)=>a.d-b.d).slice(0,3);
   const left=near(A),right=near(B);
   for(const a of left)for(const b of right){
@@ -4340,7 +4418,7 @@ function trackSpan(kind,A,B,length,via){
     const points=path.map(([x,y])=>[x/SNAP_KX,y/SNAP_KY]).filter((p,i,q)=>!i||distM(q[i-1],p)>.02);
     if(points.length<2)continue;
     const delta=withCum(points).total-length;
-    if(Math.abs(delta)>Math.max(7,.09*length)||distToPath(via,points)>(kind==="rail"?14:5))continue;
+    if(Math.abs(delta)>slack||distToPath(via,points)>tolerance)continue;
     return points;
   }
 }
@@ -4359,7 +4437,7 @@ function repairInterior(raw,kind){
     let end=far[j];
     while(j>0&&far[j]-far[j-1]<38)j--;
     const start=far[j];
-    for(const extension of [14,48,125,320]){
+    for(const extension of [14,48,125,320,520,850,1450,2200]){
       const a=Math.max(0,start-extension),b=Math.min(seg.total,end+extension);
       const path=trackSpan(kind,rawPointAtDist(seg,a),rawPointAtDist(seg,b),b-a,rawPointAtDist(seg,(start+end)/2));
       if(!path)continue;
@@ -4373,19 +4451,56 @@ function repairInterior(raw,kind){
       break;
     }
   }
+  // A platform coordinate can sit on the opposing track of an island.
+  // Never run diagonally across the platform just to reach that coordinate.
+  // Replace only a mismatched end on a one-way track used backwards.
+  if(kind==="rail" && far.length && seg.total>300){
+    for(const start of [true,false]){
+      const near=start?far[0]:seg.total-far.at(-1);
+      if(near>105)continue;
+      const s=withCum(pts), at=d=>rawPointAtDist(s,start?d:s.total-d);
+      const stop=at(0),inner=at(15),sign=start?1:-1;
+      const dx=sign*(inner[0]-stop[0])*SNAP_KX,dy=sign*(inner[1]-stop[1])*SNAP_KY;
+      const candidates=snapAll(kind,stop[0]*SNAP_KX,stop[1]*SNAP_KY,19).sort((a,b)=>a.d-b.d);
+      const wrong=c=>{
+        const L=SNAP.lines[c.id],i=Math.max(1,L.cum.findIndex(v=>v>=c.s));
+        return L.dir*((L.xy[i][0]-L.xy[i-1][0])*dx+(L.xy[i][1]-L.xy[i-1][1])*dy)<0;
+      };
+      if(!candidates.length||candidates[0].d>.8||!wrong(candidates[0]))continue;
+      const anchor=Math.min(210,s.total*.42),join=at(anchor);
+      for(const c of candidates){
+        if(wrong(c)||SNAP.lines[c.id].tunnel!==SNAP.lines[candidates[0].id].tunnel)continue;
+        const halt=[c.x/SNAP_KX,c.y/SNAP_KY];
+        const path=trackSpan(kind,start?halt:join,start?join:halt,anchor,at(anchor*.5));
+        if(!path)continue;
+        if(start){
+          path[path.length-1]=join;
+          pts=path.concat(pts.filter((_,i)=>s.cum[i]>anchor+.03));
+        }else{
+          path[0]=join;
+          pts=pts.filter((_,i)=>s.cum[i]<s.total-anchor-.03).concat(path);
+        }
+        break;
+      }
+    }
+  }
+  if(kind==="tram" && far.length)edgeMismatch.set(pts,{start:far[0]<90,end:seg.total-far.at(-1)<90});
   repaired.set(raw,pts);return pts;
 }
-function sharedHalt(a,b,kind){
+function sharedHalt(a,b,kind,stop){
   const p=a.pts.at(-1),q=b.pts[0],gap=distM(p,q);
-  if(gap<.001)return null;
+  // Two sections may agree on an endpoint but cut across a junction
+  // on the way there. Try routing through the scheduled stop first.
+  const mismatch=kind==="tram" && stop && (edgeMismatch.get(a.pts)?.end||edgeMismatch.get(b.pts)?.start);
+  if(gap<.001&&!mismatch)return null;
   let memo=joints.get(a.pts);
   if(!memo)joints.set(a.pts,memo=new WeakMap());
   if(memo.has(b.pts))return memo.get(b.pts);
-  const middle=[(p[0]+q[0])/2,(p[1]+q[1])/2];
-  for(const radius of [18,55,140,350,700]){
+  const middle=mismatch?stop.slice(2,4):[(p[0]+q[0])/2,(p[1]+q[1])/2];
+  for(const radius of mismatch?[115,165,240,350]:[18,55,140,350,700,1100,1800]){
     const l=Math.min(radius,a.total*.44),r=Math.min(radius,b.total*.44);
     const A=rawPointAtDist(a,a.total-l),B=rawPointAtDist(b,r);
-    const path=trackSpan(kind,A,B,l+r,middle);
+    const path=mismatch?trackSpan(kind,A,B,l+r,middle,24,Math.min(135,(l+r)*.48)):trackSpan(kind,A,B,l+r,middle);
     if(!path)continue;
     path[0]=A;path[path.length-1]=B;
     const s=withCum(path);
@@ -4400,6 +4515,32 @@ function sharedHalt(a,b,kind){
     const halt=rawPointAtDist(s,at);
     const result={l,r,left:path.filter((_,i)=>s.cum[i]<at-.05).concat([halt]),right:[halt,...path.filter((_,i)=>s.cum[i]>at+.05)]};
     memo.set(b.pts,result);return result;
+  }
+  if(mismatch){const fallback=sharedHalt(a,b,kind);memo.set(b.pts,fallback);return fallback}
+  // At a terminus, both legs can use different GTFS positions. Search
+  // for one connected platform track that permits reversing in place.
+  if(kind==="rail" && gap>1 && gap<60 && Math.min(a.total,b.total)>150){
+    const incoming=rawPointAtDist(a,a.total-60),outgoing=rawPointAtDist(b,60);
+    if(distM(incoming,outgoing)<gap+12){
+      const sites=snapAll(kind,middle[0]*SNAP_KX,middle[1]*SNAP_KY,gap*.55+3)
+        .filter(c=>!SNAP.lines[c.id].tunnel).sort((a,b)=>a.d-b.d).slice(0,12);
+      for(const radius of [160,380,650,900,1300,1800]){
+        const l=Math.min(radius,a.total*.44),r=Math.min(radius,b.total*.44);
+        const A=rawPointAtDist(a,a.total-l),B=rawPointAtDist(b,r);
+        for(const site of sites){
+          const halt=[site.x/SNAP_KX,site.y/SNAP_KY];
+          const left=trackSpan(kind,A,halt,l,rawPointAtDist(a,a.total-l/2),2*gap+6);
+          if(!left)continue;
+          const right=trackSpan(kind,halt,B,r,rawPointAtDist(b,r/2),2*gap+6);
+          if(!right)continue;
+          const rev=withCum(left.slice().reverse()),out=withCum(right);
+          if([10,30].some(d=>distM(rawPointAtDist(rev,d),rawPointAtDist(out,d))>1))continue;
+          left[0]=A;left[left.length-1]=right[0]=halt;right[right.length-1]=B;
+          const result={l,r,left,right,reverse:true};
+          memo.set(b.pts,result);return result;
+        }
+      }
+    }
   }
   // Missing switch or a terminating train reversing: preserve the approach
   // and ease the small residual over distance, never teleport at departure.
@@ -4420,8 +4561,8 @@ function tripSeg(trip,i){
   const type=routeOf(trip).type,kind=type===0?"tram":"rail";
   const raw=rawSection(trip,i);
   if(!SNAP.ready||type===3)return cache[i]=raw;
-  const start=i>0&&sharedHalt(rawSection(trip,i-1),raw,kind);
-  const end=i+2<trip.stops.length&&sharedHalt(raw,rawSection(trip,i+1),kind);
+  const start=i>0&&sharedHalt(rawSection(trip,i-1),raw,kind,trip.stops[i]);
+  const end=i+2<trip.stops.length&&sharedHalt(raw,rawSection(trip,i+1),kind,trip.stops[i+1]);
   if(!start&&!end)return cache[i]=raw;
   const core=raw.pts.filter((_,j)=>(!start||raw.cum[j]>start.r+.03)&&(!end||raw.cum[j]<raw.total-end.l-.03));
   return cache[i]=withCum([...(start?start.right:[]),...core,...(end?end.left:[])]);
@@ -4452,6 +4593,27 @@ function railGeometry(trip){
   }
   return {route:trip.route,stops};
 }
+// Keep each hand-drawn vertex. Between two anchors on the same
+// track, fill in a curve if the chord would cut across a loop.
+function followCurves(pts,kind){
+  const curved=[pts[0]];
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i],length=distM(a,b);
+    if(length>12 && length<100){
+      const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      if(!snapNearest(kind,mid[0]*SNAP_KX,mid[1]*SNAP_KY,1)){
+        const from=snapNearest(kind,a[0]*SNAP_KX,a[1]*SNAP_KY,.6);
+        const to=snapNearest(kind,b[0]*SNAP_KX,b[1]*SNAP_KY,.6);
+        if(from && to && from.id===to.id){
+          const path=trackSpan(kind,a,b,length,mid);
+          if(path && path.length>2)curved.push(...path.slice(1,-1));
+        }
+      }
+    }
+    curved.push(b);
+  }
+  return curved;
+}
 function rawSection(trip, i){
   const cache = trip._segs.raw || (trip._segs.raw = []);
   if (cache[i]) return cache[i];
@@ -4462,6 +4624,7 @@ function rawSection(trip, i){
     const J0 = haltPoint(trip, i), J1 = haltPoint(trip, i + 1);
     if (distM(J0, pts[0]) > 0.5) pts = startAt(pts, J0);
     if (distM(J1, pts.at(-1)) > 0.5) pts = startAt([...pts].reverse(), J1).reverse();
+    if(SNAP.ready && routeOf(trip).type!==3)pts=followCurves(pts,routeOf(trip).type===0?"tram":"rail");
     return (cache[i] = withCum(pts));
   }
   const base = segmentFor(st[i], st[i+1]);

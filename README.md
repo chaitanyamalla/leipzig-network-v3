@@ -8,6 +8,7 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Plan a trip** searches for direct connections and trips with one transfer on the loaded day. Board a leg to replay it. The search uses scheduled times, a two-minute change allowance and estimated walking time between nearby platforms under the same stop name.
 - **Explore** has views of Leipzig Nord, Leutzsch, MDR, Zeppelinbrücke and the City Tunnel. Walk or drive through the city and photograph landmarks to collect postcards in this browser.
 - **Cab rides** offers scheduled departures from six areas. The cab display shows simulated speed, replay time, the next stop and remaining distance. Change seats to look around.
+- **Layers → Trees** lets you select Light canopy, Full canopy or Hide trees. Light canopy is the default. Branches carry separate clusters of leaves, with larger foreground trees fading as you zoom in. Walking and driving keep obstacles visible. Hiding trees removes their shadows and collisions. The browser remembers the setting.
 - The map continues into the surrounding region. Detailed simulation and timetable coverage still end near the city boundary.
 
 [Zeppelinbrücke](https://leipzig-network-v3.vercel.app/?view=zeppelin) · [Leipzig Nord](https://leipzig-network-v3.vercel.app/?view=nord) · [Leipzig MDR](https://leipzig-network-v3.vercel.app/?view=mdr) · [Leutzsch](https://leipzig-network-v3.vercel.app/?view=leutzsch) · [Region](https://leipzig-network-v3.vercel.app/?view=region)
@@ -36,7 +37,7 @@ The city streams 217 tiles with 172,596 building solids, including walls, ridges
 
 The street mesh uses V2's survey and transport data with a new pass over the packed coordinates. It reconciles coincident ramp vertices across tile boundaries, removes collapsed rings, trims 40 of 85 railway platform outlines for clearance, and retriangulates the changed platforms. The renderer samples neighbouring deck heights under tram tracks and draws bevelled street edges. Zeppelinbrücke represents a completed two-track layout. Terrain, crossings, ramps and deck elevations are approximations.
 
-The matcher uses OpenStreetMap track geometry, corrections and a graph search for missing sections. Consecutive sections share one halt. Where a shape is missing, a compatible same-line approach at the same station may be used. Unresolved gaps are interpolated. The model cannot confirm a particular platform allocation or track through a complex junction.
+The matcher uses OpenStreetMap track geometry, corrections and a graph search for missing sections. It checks travel direction at island platforms, looks for a connected approach and departure on the same track when a train reverses, and follows mapped curves between sparse hand-drawn anchors on the same track. Consecutive sections share one halt. Where a shape is missing, a compatible same-line approach at the same station may be used. Unresolved gaps are interpolated. The model cannot confirm a particular platform allocation or track through a complex junction.
 
 ## Rebuild V3 assets
 

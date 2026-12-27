@@ -159,3 +159,4 @@ body.glass #networkPanel .tripTicket:hover{background:#ffffff1a}
 @media(max-width:380px){body.glass #tabs3 button{font-size:11px}}
 body.glass.clean #controls,body.glass.clean #head,body.glass.clean #modes{display:none!important}
 #body3 .tripTicket .lineNo{width:auto;flex:0 0 48px}
+body.glass #layers #optTrees{width:auto;flex:1;margin:0;padding:5px 7px}

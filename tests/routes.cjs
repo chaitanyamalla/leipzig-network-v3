@@ -69,3 +69,8 @@ if(process.env.DETAIL)console.log(straight.slice(0,5));
 console.log({date:data.meta.date,patterns:seen.size,sections:sections.size,gaps:gaps.length,off:off.length,samples,bad});
 if(process.env.DETAIL)console.log(gaps.sort((a,b)=>b[0]-a[0]).slice(0,8),off.sort((a,b)=>b[0]-a[0]).slice(0,12));
 if(gaps.length>0)process.exitCode=1;
+// Pin only the bundled snapshot. Future service days have different
+// patterns and are reported separately without changing this baseline.
+if(!process.argv[3] && data.meta.date==="2026-12-16"){
+  if(sections.size<660 || off.length>20 || bad[0]>40 || bad[2]>267)throw Error('Rail alignment regression');
+}
