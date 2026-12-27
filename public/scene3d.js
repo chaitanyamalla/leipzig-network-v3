@@ -342,9 +342,9 @@ function stopList(){
   }
   return out;
 }
-function fixedStop([, lon, lat, deg, z, h, rings, shelters, sign, wait]){
+function fixedStop([_, lon, lat, deg, z, h, rings, shelters, sign, wait]){
   const G = mercOrigin(lon, lat), A = d => d*Math.PI/180, H = z/100 + h/100, at = (x, y) => ({x:G.x + x/100*G.m, y:G.y - y/100*G.m});
-  return {kind:"fixed", ...G, a:A(deg), z:z/100, h:h/100, H, m:G.m, sign:at(...sign), shelters:shelters.map(([x, y, d]) => ({...at(x, y), a:A(d)})),
+  return {kind:"fixed", ...G, a:A(deg), z:z/100, h:h/100, H, m:G.m, sign:at(...sign), shelters:(/^Hauptbahnhof \(Steig [ABCD]\)/.test(_)?[]:shelters).map(([x, y, d]) => ({...at(x, y), a:A(d)})),
           rings:rings.map(r => { const o = []; let x = 0, y = 0; for (let i = 0; i < r.length; i += 2){ x += r[i]; y += r[i+1]; o.push([x/100, y/100]); } return o; }),
           wait:wait.reduce((o, v, i) => { if (i % 2) o[o.length - 1].push(v/100); else o.push([v/100]); return o; }, [])};
 }

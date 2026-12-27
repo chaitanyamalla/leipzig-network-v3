@@ -7,13 +7,14 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Lines** shows service patterns, stop sequences and departures. Move the clock, follow a vehicle or ride inside.
 - **Plan a trip** searches for direct connections and trips with one transfer on the loaded day. Board a leg to replay it. The search uses scheduled times, a two-minute change allowance and estimated walking time between nearby platforms under the same stop name.
 - **Explore** has views of Leipzig Nord, Leutzsch, MDR, Zeppelinbrücke and the City Tunnel. Walk or drive through the city and photograph landmarks to collect postcards in this browser.
+- **Cab rides** offers scheduled departures from six areas. The cab display shows simulated speed, replay time, the next stop and remaining distance. Change seats to look around.
 - The map continues into the surrounding region. Detailed simulation and timetable coverage still end near the city boundary.
 
 [Zeppelinbrücke](https://leipzig-network-v3.vercel.app/?view=zeppelin) · [Leipzig Nord](https://leipzig-network-v3.vercel.app/?view=nord) · [Leipzig MDR](https://leipzig-network-v3.vercel.app/?view=mdr) · [Leutzsch](https://leipzig-network-v3.vercel.app/?view=leutzsch) · [Region](https://leipzig-network-v3.vercel.app/?view=region)
 
 ![Leipzig Hauptbahnhof in the V3 replay](docs/hauptbahnhof.jpg)
 
-[Bridge preview](docs/zeppelin.jpg) · [Tunnel entrance preview](docs/tunnel.jpg)
+[Cab preview](docs/cab.jpg) · [Bridge preview](docs/zeppelin.jpg) · [Tunnel entrance preview](docs/tunnel.jpg)
 
 ## Run locally
 
@@ -26,6 +27,10 @@ python3 -m http.server 4183 --bind 127.0.0.1 --directory public
 Open [localhost](http://127.0.0.1:4183/). Use a WebGL-capable browser with internet access for the base map and current timetable. No package build is needed. Vercel serves `public` and the optional functions in `api`. Without extra credentials feedback uses the visitor's mail app and the counter stays hidden. No external storage is needed for postcards.
 
 ## City and transport geometry
+
+Hauptbahnhof has a replay-driven clock, modelled entrance arches and six tram canopies based on mapped roof outlines. The structural details are illustrative. Close views add raised rail profiles, sleepers and fasteners where applicable, with reduced detail on mobile and in low-power mode.
+
+The aerial layer uses 81 [GeoSN RGB orthophoto](https://www.geodaten.sachsen.de/downloadbereich-dop-4826.html) tiles across central Leipzig. Toggle it in Layers. Run `python3 scripts/imagery.py` from the repository root to download missing tiles. Imagery, building and rail surveys have different capture dates.
 
 The city streams 217 tiles with 172,596 building solids, including walls, ridges and sloped roofs. A building may comprise several solids. The converter keeps custom landmarks and excludes potential conflicts with mapped surface rails and railway platforms. Other structures can use the existing map extrusion renderer. Use `?survey=0` for comparison. Colours, windows, interiors and many small details are illustrative.
 

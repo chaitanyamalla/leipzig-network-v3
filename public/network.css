@@ -112,3 +112,50 @@ body.glass #networkPanel h2{font-weight:700;line-height:1.1}
   body.glass #networkPanel{max-height:calc(100dvh - 200px)}
   body.glass #head #tabs3{gap:0}
 }
+
+/* V3. Keep the centre of the frame open for the city. */
+body.glass :is(#head,#modes,#controls,#networkPanel) {
+  background:linear-gradient(115deg,#161c21f7,#192630ed);
+  border:1px solid #ffffff30;box-shadow:0 6px 26px #16233442;
+  border-radius:12px;backdrop-filter:blur(16px);
+}
+body.glass #head .logo{border-radius:8px}
+body.glass #head h1 small{color:#d6dce1;border-color:#ffffff32}
+body.glass #head h1 i{font-weight:770;color:#fff}
+body.glass #tabs3 button{font-weight:550;min-height:34px;padding:4px 8px;gap:5px}
+body.glass #tabs3 button:last-child{background:#ffcf32;color:#171f26;font-weight:720}
+body.glass #tabs3 button:last-child svg{color:inherit}
+body.glass #tabs3 button:last-child:hover{background:#ffe287}
+body.glass #tabs3 button:nth-child(2){flex:1}
+body.glass #modes{border-radius:30px}
+body.glass #networkPanel .top3{background:#18252f}
+body.glass #networkPanel .tripTicket{width:100%;text-align:left;padding:14px 10px;gap:12px;margin:6px 0;background:#ffffff0d}
+body.glass #networkPanel .tripTicket span{flex:1;min-width:0}
+body.glass #networkPanel .tripTicket small{display:block;color:#bbc9d3;line-height:1.35;margin-top:4px;font-weight:450}
+body.glass #networkPanel .tripTicket time{color:#ffdc63;white-space:nowrap;font-variant-numeric:tabular-nums}
+body.glass #networkPanel .tripTicket:hover{background:#ffffff1a}
+@media(min-width:1000px) and (min-height:501px){
+  body.glass:not(.exploring):not(.pov) #head{display:grid;grid-template-columns:306px 1fr;width:min(732px,calc(100% - 385px));gap:10px 19px;padding:12px 15px;align-items:center}
+  body.glass #head .brand{gap:9px}
+  body.glass #head .sub{font-size:10px}
+  body.glass #head .tools{grid-column:2;grid-row:1;margin:0}
+  body.glass #head #tabs3{grid-column:1/3;grid-row:2;margin:0;border-top:1px solid #ffffff1a;padding-top:9px}
+  body.glass #tabs3 button{font-size:14px;gap:8px}
+  body.glass :is(#networkPanel,#layers,#sky,#about,#adCard.fb){top:145px;max-height:calc(100dvh - 193px)}
+  body.glass:not(.pov):not(.exploring) #controls{width:min(980px,calc(100% - 165px));display:grid;grid-template-columns:446px 1fr;gap:0 22px;padding:12px 18px;align-items:center}
+  body.glass #controls #row{grid-column:1;grid-row:1/4;gap:7px}
+  body.glass #controls #hist,body.glass #controls #slider,body.glass #controls .ticks{grid-column:2}
+  body.glass #controls #clock{font-size:18px}
+  body.glass #controls #date{font-size:10px}
+  body.glass #controls #hist{margin:0;height:18px}
+  body.glass #controls .ticks{font-size:9px}
+  body.glass #controls #row .lbl{display:none}
+}
+@media(max-width:999px){
+  body.glass #head #tabs3{gap:1px}
+  body.glass #tabs3 button{padding:3px 4px;font-size:12px}
+  body.glass #tabs3 button svg{display:none}
+}
+@media(max-width:380px){body.glass #tabs3 button{font-size:11px}}
+body.glass.clean #controls,body.glass.clean #head,body.glass.clean #modes{display:none!important}
+#body3 .tripTicket .lineNo{width:auto;flex:0 0 48px}

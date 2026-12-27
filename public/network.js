@@ -9,6 +9,7 @@
     icon('<circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h7a3 3 0 1 0 0-6H8a3 3 0 1 1 0-6h7"/>'),
     icon('<circle cx="12" cy="12" r="9"/><path d="m16 8-2.6 5.4L8 16l2.6-5.4Z"/>')
   ];
+  signs.push(icon('<path d="M3 5h18v14H3zM4 13h16M8 16h1M15 16h1M6 22l3-3m9 3-3-3"/>'));
   const pane=$("networkPanel"),tabs=Array.from($("tabs3").children);
   let page=-1,previous=null,network,from="Hauptbahnhof",to="Augustusplatz",when=null,filter="",selectedLine=null;
   const actions=[];
@@ -16,7 +17,7 @@
   const btn=(title,fn,cls="")=>'<button type="button" class="'+cls+'" '+bind(fn)+'>'+title+'</button>';
   const badge=trip=>'<strong class="lineNo" style="background:'+colorOf(trip)+'">'+esc(routeOf(trip).name)+'</strong>';
   const locations={
-    centre:[12.38035,51.34365,16.85,63,8], skyline:[12.378,51.3405,15.4,59,-24],
+    centre:[12.38057,51.34394,18.28,72,-14], skyline:[12.378,51.3405,15.4,59,-24],
     nord:[12.40096,51.36416,18.3,64,120], mdr:[12.3868,51.3208,18.4,58,-114],
     leutzsch:[12.3038,51.35393,17.9,59,-60], zeppelin:[12.3473,51.3397,18.1,62,-55],
     lindenau:[12.32153,51.33377,18,63,45],portal:[12.38703,51.35095,18.75,61,-140],
@@ -40,7 +41,7 @@
   });
   function localize(){
     tabs.forEach((b,i)=>{
-      b.innerHTML=signs[i]+[tr("Lines","Linien"),tr("Plan a trip","Fahrplan"),tr("Explore","Entdecken")][i];
+      b.innerHTML=signs[i]+[tr("Lines","Linien"),tr("Plan a trip","Fahrplan"),tr("Explore","Entdecken"),tr("Cab rides","Mitfahren")][i];
     });
     for(const o of $("camera").options)if(names[o.value])o.textContent=names[o.value][LANG==="de"?1:0]||names[o.value][0];
     $("coverage").textContent=tr("Timetable · Not GPS","Fahrplan · Kein GPS");
@@ -69,10 +70,10 @@
   function render(){
     if(page<0)return;
     actions.length=0;
-    pane.innerHTML='<div class="top3"><h2>'+[tr("All lines","Alle Linien"),tr("Plan a trip","Verbindung suchen"),tr("Explore Leipzig","Leipzig entdecken")][page]+'</h2>'+btn("×",close,"close3")+'</div><div id="body3"></div>';
+    pane.innerHTML='<div class="top3"><h2>'+[tr("All lines","Alle Linien"),tr("Plan a trip","Verbindung suchen"),tr("Explore Leipzig","Leipzig entdecken"),tr("Cab rides","Mitfahren")][page]+'</h2>'+btn("×",close,"close3")+'</div><div id="body3"></div>';
     pane.querySelector(".close3").ariaLabel=tr("Close","Schließen");
     if(!update())return;
-    [lines,plan,discover][page]();
+    [lines,plan,discover,rides][page]();
     pane.scrollTop=0;
   }
   function enable(trip){
@@ -88,6 +89,32 @@
     lastVehRender=0;drawHistogram();repaint();
     if(ride){select(trip);$("rideBtn").click();if(EX.ride)EX.ride.seat="front"}
     else showVehicle(trip);
+  }
+  function rides(){
+    const choices=[
+      [0,/^Hauptbahnhof \(Steig/,tr("Station square","Bahnhofsvorplatz")],
+      [2,/^Leipzig Markt$/,tr("City Tunnel","City-Tunnel")],
+      [3,/^Markt$/,tr("Old town","Altstadt")],
+      [0,/^Sportforum|^Waldplatz/,tr("Stadium district","Sportforum")],
+      [2,/^Leipzig Nord$/,tr("Northern approach","Nordzufahrt")],
+      [2,/^Leipzig-Leutzsch$/,tr("West Leipzig","Leipziger Westen")]
+    ];
+    let html='<p>'+tr("Pick a departure to set the replay clock and board. Change seats inside the vehicle.","Wähle eine Abfahrt zum Einsteigen. Die Uhr springt zur Abfahrt. Im Fahrzeug kannst du den Platz wechseln.")+'</p>';
+    for(const [type,stop,title] of choices){
+      let best,score=Infinity;
+      for(const trip of state.data.trips){
+        if(routeOf(trip).type!==type)continue;
+        const i=trip.stops.findIndex(s=>stop.test(s[4]));
+        if(i<0||i+1>=trip.stops.length||trip.stops[i+1].border)continue;
+        const time=trip.stops[i][1],wait=(time-state.t+86400)%86400;
+        if(time<0||time>86100||wait>=score)continue;
+        best={trip,i};score=wait;
+      }
+      if(!best)continue;
+      const {trip,i}=best;
+      html+=btn(badge(trip)+'<span><b>'+title+'</b><small>'+esc(trip.stops[i][4])+' → '+esc(trip.stops[i+1][4])+'</small></span><time>'+clock(dep(trip.stops[i]))+' ›</time>',()=>jump(trip,i,true),'tripTicket');
+    }
+    $("body3").innerHTML=html;
   }
   function lines(){
     const area=$("body3");

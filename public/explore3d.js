@@ -180,7 +180,7 @@ function waitFor(dep){ EX.knows = true; standUp(); EX.selfie = false; const i = 
 function skipWait(){ const w = EX.wait; if (!w) return; const s = w.trip.stops[w.i]; stopLive(); state.t = Math.max(state.t, s[0] - (w.i ? 9 : 0)); if (state.speed > 5){ state.speed = 1; $("speed").value = "1"; } state.playing = true; drawHistogram(); repaint(); }
 function board(trip){
   standUp(); EX.wait = null; EX.speed = 0; EX.selfie = false; EX.sight = null;
-  EX.ride = {trip, seat:routeOf(trip).type === 2 ? "left" : "right", yaw:0, brg:null, since:performance.now(), out:false}; EX.look.brg = EX.look.pitch = 0; EX.look.releasedAt = 0;
+  EX.ride = {trip, seat:"front", yaw:0, brg:null, since:performance.now(), out:false}; EX.look.brg = EX.look.pitch = 0; EX.look.releasedAt = 0;
   if (state.speed > 5){ stopLive(); state.speed = 1; $("speed").value = "1"; }
   document.body.classList.add("riding"); updateExHUD(); EX.panelAt = 0; repaint();
 }
@@ -209,7 +209,7 @@ function rideStep(dt){
   const lay = LAYOUT[veh.type] || LAYOUT[3], n = R.seat === "front" ? 0 : Math.min(1, lay.cars.length - 1), [key, centre, flip] = lay.cars[n], c = carPose(veh, centre, lay.half, flip), V = VEH3[key], I = interiorOf(key).userData; POV.tunnel = underTrip(veh, centre);
   if (R.brg === null) R.brg = c.brg; R.brg = (R.brg + (((c.brg - R.brg + 540) % 360) - 180)*Math.min(1, dt*9) + 360) % 360;
   let x, y, z, yaw, tilt = 83;
-  if (R.seat === "front"){ x = I.x1 - (veh.type === 2 ? 0.1 : 0.25); y = veh.type === 3 ? -0.35 : 0; z = V.floor + (veh.type === 2 ? 1.75 : 1.68); yaw = 0; }
+  if (R.seat === "front"){ x=I.x1-(veh.type===3?.92:.65); y=veh.type===3?.30:0; z=V.floor+1.60; yaw=0; tilt=81; }
   else if (R.seat === "aisle"){ x = I.x0 + 0.7; y = 0; z = V.floor + 1.62; yaw = 0; }
   else { const s = R.seat === "right" ? -1 : 1; ({x, y, z} = windowSpot(key, s)); yaw = -s*(innerWidth < innerHeight ? 57 : 60); }
   const h = c.brg*Math.PI/180, fx = Math.sin(h), fy = Math.cos(h), move = state.playing && !veh.pos.atStop ? 1 : 0, t = performance.now()/1000;
@@ -324,6 +324,7 @@ function placeInterior(L, o, m0){
     L.iT = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler(), new THREE.Vector3(), new THREE.Vector3()];
   }
   for (const k in L.inside) for (const m of L.inside[k]) m.visible = false;
+  if(L.desk)L.desk.visible=false;
   L.sign.visible = false; if (L.tun) L.tun.g.visible = false;
   const veh = EX.on && EX.ride && EX.ride.veh; if (!veh) return;
   const lay = LAYOUT[veh.type] || LAYOUT[3], [m, q, e, v, s] = L.iT, b = clamp(0.80 + 0.20*atm.day, 0.8, 1); L.insideMat.color.setRGB(b, b, b*(1 - 0.05*atm.night));
@@ -336,6 +337,7 @@ function placeInterior(L, o, m0){
     if (i === (EX.ride.seat === "front" ? 0 : Math.min(1, lay.cars.length - 1))){
       const V = VEH3[key], w = Math.max(-1, Math.min(1, 1)), M = I.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(interiorOf(key).userData.x1 - 0.5, 0, V.ceil - 0.24)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI/2)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
       if (EX.ride.seat !== "front"){ L.sign.matrix.copy(M); L.sign.visible = true; drawSign(L, veh); }
+      else cabDisplay(L,I,V,interiorOf(key).userData.x1,veh);
     }
     if (i === 0 && POV.tunnel) placeTunnel(L, veh, o, m0);
   });

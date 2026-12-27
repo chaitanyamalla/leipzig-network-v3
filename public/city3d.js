@@ -146,6 +146,18 @@ if (kind > 0.5 && kind < 1.5){
     diffuseColor.rgb *= 1.0 - 0.12*max(jx, jy)*smoothstep(6.0, 18.0, vPx);
   }
   if (sid > 2.5 && sid < 3.5) diffuseColor.rgb *= 1.0 - 0.09*step(0.95, fract(vW.x/6.0));   // panel seams
+  // Street-level occlusion, stone courses, lintel and reveal shadows.
+  diffuseColor.rgb *= .63+.37*smoothstep(.0,5.,vW.y);
+  float weathering=h1(floor(vW.xy*vec2(4.,2.))+vSeed);
+  diffuseColor.rgb*=1.+.085*fadeD*(weathering-.5);
+  if(stucco||sid==6.){
+    float plinth=1.-smoothstep(3.9,4.1,vW.y);
+    float course=bd(.91,.995,fract(vW.y*2.),aw2.y*fh*2.);
+    diffuseColor.rgb*=1.-plinth*(.11+.18*course*fadeD);
+    float lintel=bd(wx-.10,1.1-wx,f.x,aw2.x)*bd(y1+.025,y1+.085,f.y,aw2.y);
+    float below=bd(wx-.09,1.09-wx,f.x,aw2.x)*bd(y0-.14,y0-.04,f.y,aw2.y);
+    diffuseColor.rgb*=1.+(.16*lintel-.28*below)*fadeD;
+  }
   // window frames and sills
   if (stucco){
     float fx = 0.05, fy = 0.045;
@@ -160,6 +172,9 @@ if (kind > 0.5 && kind < 1.5){
     float bm = y0 + (y1 - y0)*0.68, bar = max(bd(0.482, 0.518, f.x, aw2.x), bd(bm - 0.014, bm + 0.014, f.y, aw2.y));
     glass = mix(glass, vec3(0.90, 0.89, 0.86), bar*fadeD);
   }
+  float shade=bd(wx,wx+.07,f.x,aw2.x)+bd(y1-.09,y1,f.y,aw2.y);
+  glass*=1.-.33*min(shade,1.)*fadeD;
+  glass+=vec3(.09,.115,.15)*smoothstep(3.,25.,vW.y)*(.4+.6*rnd);
   win *= 1.0 - inShop;
   diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.92*fadeW);
   if (inShop > 0.5){
@@ -178,7 +193,9 @@ if (kind > 0.5 && kind < 1.5){
   float fadeT = smoothstep(5.0, 16.0, vPx);
   float row = fract(vW.y*2.6);
   diffuseColor.rgb *= 1.0 - 0.20*fadeT*(1.0 - smoothstep(0.0, 0.3, row));
-  diffuseColor.rgb *= 0.95 + 0.10*h1(vec2(floor(vW.y*2.6), floor(vW.x*1.4)))*fadeT;
+  vec2 tile=floor(vW.xy*vec2(3.1,2.6));
+  diffuseColor.rgb *= .88+.14*h1(floor(vW.xy/3.))+.16*(h1(tile)-.5)*fadeT;
+  diffuseColor.rgb *= 1.-.21*fadeT*bd(.0,.13,fract(vW.x*3.1),fwidth(vW.x)*3.1);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.99), uSnow*0.9);
 } else if (kind > 1.5){
   diffuseColor.rgb *= 0.97 + 0.05*h1(floor(vW.xy*0.22));       // roofing felt in sheets
@@ -786,7 +803,12 @@ if (vS.w > 19.5){                                       // markings and kerbs: s
 } else if (vS.w > 9.5){                                 // the finished streets. 10 asphalt, 11 granite setts, 12 paving stones, 13 gravel, 14 concrete, 15 pavement, 16 grass bed, 17 ballast
   float broad = sn(vW2*0.05), grain = sn(vW2*9.0) - 0.5, k = vS.w;
   diffuseColor.rgb *= 0.97 + 0.06*broad; snowy = 0.45;
-  if (k < 10.5) diffuseColor.rgb *= 1.0 + 0.10*grain*near;
+  if (k < 10.5) {
+    vec2 grainCoord=vW2*vec2(.31,.18);
+    float wear=sn(grainCoord)+.35*sn(vW2*2.);
+    diffuseColor.rgb *= .83+.20*wear+.23*grain*near;
+    diffuseColor.rgb+=uWet*vec3(.08,.12,.17)*smoothstep(.5,.86,wear);
+  }
   else if (k < 11.5){ vec2 p = vW2*vec2(5.6, 6.6); p.x += 0.5*mod(floor(p.y), 2.0) + 0.25*sn(vW2*1.3); float st = sh1(floor(p)), j = lb(0.07, 0.93, fract(p.x), fwidth(p.x))*lb(0.07, 0.93, fract(p.y), fwidth(p.y));
     diffuseColor.rgb *= 1.0 + near*(0.22*(st - 0.5) - 0.30*(1.0 - j)) + 0.07*(sn(vW2*0.9) - 0.5); }
   else if (k < 12.5){ vec2 p = vW2*vec2(5.0, 10.0); p.x += 0.5*mod(floor(p.y), 2.0); float j = lb(0.05, 0.95, fract(p.x), fwidth(p.x))*lb(0.08, 0.92, fract(p.y), fwidth(p.y)); diffuseColor.rgb *= 1.0 + near*(0.10*(sh1(floor(p)) - 0.5) - 0.13*(1.0 - j)); }
@@ -896,9 +918,9 @@ function streetHeights(ln, kind){
   }
   return O.length ? res : O;
 }
-const ST_COL = {asphalt:[0.39,0.415,0.45], walk:[0.80,0.785,0.75], path:[0.90,0.84,0.72],
-                tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
-const ST_FLAT = {a:[10, 0.39,0.415,0.45], s:[11, 0.62,0.60,0.575], p:[12, 0.70,0.67,0.63], g:[13, 0.82,0.75,0.62], c:[14, 0.63,0.63,0.61], w:[15, 0.80,0.785,0.75], t:[16, 0.55,0.68,0.39], b:[17, 0.55,0.51,0.47]};
+const ST_COL = {asphalt:[0.275,0.296,0.32], walk:[0.63,0.625,0.60], path:[0.90,0.84,0.72],
+                tram:[0.60,0.59,0.57], rail:[0.38,0.34,0.31]};
+const ST_FLAT = {a:[10, 0.275,0.296,0.32], s:[11, 0.62,0.60,0.575], p:[12, 0.70,0.67,0.63], g:[13, 0.82,0.75,0.62], c:[14, 0.63,0.63,0.61], w:[15, 0.63,0.625,0.60], t:[16, 0.55,0.68,0.39], b:[17, 0.38,0.34,0.31]};
 const ST_LIGHT = [10, 0.57,0.585,0.60], MARK_W = [0.06, 0.06, 0.25, 0.06, 2.0, 0.05, 0.13];              // asphalt of paths and car parks; half widths of the markings
 // cut a piece of track into parts with grass and parts with paving: [points, own bed?, metres from the start]
 function trackBeds(pts, len, G){
@@ -943,7 +965,7 @@ function overhead(pts, len, r, wire, masts){
 }
 const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
 function buildChunkStreets(list, G, near, key){
-  const B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
+  const rails=[], B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
   let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
   const toLocal = ([lon, lat, z, corner]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
@@ -1055,6 +1077,7 @@ function buildChunkStreets(list, G, near, key){
       continue;
     }
     if (r.kind === "tram" || r.kind === "rail"){
+      rails.push({pts,train:r.kind==="rail",u:r.u0||0});
       if (built(r.ln[0][0]*C_KX, r.ln[0][1]*C_KY)){       // on the finished streets only the rails are missing; on bridges and ramps also the bed
         uStart = (r.u0 || 0) % 1950; ex = 1; overhead(pts, len, r, wire, masts); bin = "rail"; const bw = hw + 0.45, up = pts.some(p => Math.abs(p[2]) > 0.06);
         if (r.kind === "rail") ribbon(pts, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0);
@@ -1098,7 +1121,7 @@ function buildChunkStreets(list, G, near, key){
   const nrm = new Float32Array(nV*3); for (let i = 2; i < nrm.length; i += 3) nrm[i] = 1;
   g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
   ST_PASSES.forEach(([bin], i) => { if (B[bin].P.length) g.addGroup(at[bin], B[bin].P.length/3, i); });
-  return {g, lanes:Object.assign(lanes, {wire, masts, slots:(F?.c || []).map(([x, y, a]) => { const p = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]); return [p[0], p[1], a/100]; })})};
+  return {g, lanes:Object.assign(lanes, {wire, masts, rails, slots:(F?.c || []).map(([x, y, a]) => { const p = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]); return [p[0], p[1], a/100]; })})};
 }
 
 /* ---------------- chunk management (shared by buildings and streets) ---------------- */
@@ -1177,12 +1200,12 @@ function cityLights(L){
 function cityGrade(L){
   // at dusk the bright sky still lights everything softly; at night the city glows a little by itself
   const dusk = atm.golden*(1 - (atm.wet || 0)), night = atm.night;
-  L.amb.intensity *= 0.66*(1 + 0.70*dusk + 0.45*night); L.sun.intensity *= 0.80*(1 + 0.35*dusk);
+  L.amb.intensity *= 0.55*(1 + 0.15*dusk + 0.45*night); L.sun.intensity *= 0.90*(1 + 0.15*dusk);
   // light comes from higher up than the low winter sun: roofs, streets and squares stay bright
   const p = L.sun.position, xy = Math.hypot(p.x, p.y) || 1;
-  if (p.z/xy < 1.1) p.z = xy*(1.1 - 0.35*atm.golden);
-  L.amb.color.multiply(cityGrade.sky || (cityGrade.sky = new THREE.Color(0.95, 0.98, 1.06)));
-  L.amb.color.r *= 1 + 0.10*dusk; L.amb.color.b *= 1 - 0.14*dusk;
+  if (p.z/xy < .85) p.z = xy*(.85 - 0.42*atm.golden);
+  L.amb.color.multiply(cityGrade.sky || (cityGrade.sky = new THREE.Color(0.83, 0.94, 1.15)));
+  L.amb.color.r *= 1 + 0.035*dusk; L.amb.color.b *= 1 + 0.04*dusk;
   L.sun.color.multiply(cityGrade.warm || (cityGrade.warm = new THREE.Color(1.05, 0.99, 0.88)));
 }
 
@@ -1409,7 +1432,7 @@ const cityStreetsLayer = {
                         featFn:cityStreetFeatures, buildFn:buildChunkStreets, layer:this, material:this.mats});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     cityCamera(this, matrix, o, m0); VIEW.set(this.camera.projectionMatrix);
-    placeChunks(CITYLOOK.s, o, m0); placeGround(this, o, m0);
+    placeChunks(CITYLOOK.s, o, m0); railDetail(this,o,m0); placeGround(this, o, m0);
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;

@@ -15,7 +15,11 @@ const url=process.env.URL||"http://127.0.0.1:4183/";
   await page.waitForTimeout(3000);
   const shot=async label=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+label+width+'.jpg',quality:90})};
   console.log('ready',width,await page.evaluate(()=>[state.data.meta.date,state.data.trips.length,SURVEY.stats,document.body.scrollWidth]));
+  await page.waitForFunction(()=>LANDS.meshes.get('hbf')?.hands?.length===2 && !!map.getLayer('aerial'));
   await shot("main");
+  for(const visibility of ['none','visible']){
+    assert.equal(await page.evaluate(()=>{ $('optAir').click();return map.getLayoutProperty('aerial','visibility') }),visibility);
+  }
   assert(await page.evaluate(()=>!map.getLayer("city-wall")&&!map.getLayer("outside-city")));
   await page.locator('#tabs3 button').nth(0).click();
   await page.locator('.lineGrid button').first().click();
@@ -44,6 +48,13 @@ const url=process.env.URL||"http://127.0.0.1:4183/";
     await page.waitForTimeout(900);await shot(type===2?"tunnel":"bus");
     await page.evaluate(()=>stopExplore());
   }
+  await page.locator('#tabs3 button').nth(3).click();
+  await page.waitForSelector('.tripTicket');
+  await page.waitForTimeout(500);
+  assert(await page.locator('.tripTicket span').first().evaluate(s=>s.clientWidth>100));
+  await shot("tickets");
+  await page.locator('.tripTicket').first().click();
+  await page.waitForFunction(()=>EX.ride?.seat==='front'&&POV.on);
   console.log("rides passed",width);
   await page.close();
  }

@@ -329,9 +329,20 @@ function interiorGeometry(key){
     B(n, 2*h - 0.2, 0.08, X, 0, wz[0] - 0.10, dark); B(0.10, 2*h - 0.3, wz[0] - F, x1 + n*0.9, 0, (wz[0] + F)/2, dark);
     for (const s of [-1, 1]) B(0.09, 0.09, wz[1] - wz[0] + 0.2, x1 + n*0.35, s*(h - 0.12), (wz[0] + wz[1])/2, dark);
     B(n*0.4, 2*h - 0.3, 0.07, x1 + n*0.2, 0, Math.max(wz[1] + 0.08, T - 0.14), dark);          // above the eyes, not across the view
-    B(0.05, 0.5, 0.16, X, -0.25, wz[0] + 0.02, [0.10, 0.35, 0.45]); B(0.05, 0.3, 0.14, X, 0.35, wz[0] + 0.01, [0.12, 0.30, 0.20]);
+    const tx=x1+(bus?.15:.46),ty=bus?.3:0;
+    B(.18,.93,.29,tx+.14,ty,F+1.04,[.075,.085,.1]);
+    B(.57,2*h-.08,.37,tx+.14,0,F+.754,[.125,.145,.16]);
+    for(const dir of [-1,1]){
+      B(.42,.4,.24,tx+.06,ty+dir*.72,F+1.015,[.14,.16,.17]);
+      for(let j=0;j<4;j++)for(let k=0;k<3;k++){
+        const color=j===0&&k===1?(dir===1?[.14,.87,.61]:[.97,.23,.13]):k===2?[.89,.69,.21]:[.51,.59,.63];
+        B(.03,.061,.041,tx-.16,ty+dir*(.582+.085*j),F+.96+.056*k,color);
+      }
+    }
+    for(const d of [-1,1])B(.19,.12,T-F,tx+.2,d*(h-.17),(T+F)/2,[.065,.08,.105]);
+    B(.18,2*h,.13,tx+.2,0,T-.16,[.065,.08,.105]);
     const dy = bus ? 0.65 : 0; B(0.5, 0.52, 0.12, x1 - 0.42, dy, F + 0.52, dark); B(0.12, 0.52, 0.7, x1 - 0.68, dy, F + 0.92, dark);
-    if (bus) parts.push([new THREE.TorusBufferGeometry(0.22, 0.02, 6, 18).rotateY(1.1).translate(x1 + 0.0, 0.65, wz[0] + 0.02), dark]);
+    if (bus) parts.push([new THREE.TorusBufferGeometry(0.22, 0.02, 6, 18).rotateY(1.1).translate(x1 - .16, 0.36, F+.85), dark]);
   }
   if (V.back) B(0.06, 2*h, V.wz[0] - F, x0, 0, (V.wz[0] + F)/2, wallC), B(0.06, 2*h, T - V.wz[1], x0, 0, (T + V.wz[1])/2, wallC);
   // the bellows to the next car

@@ -451,7 +451,7 @@
 <header class="panel" id="head">
   <div class="brand">
     <button class="logo" id="aboutBtn" title="About" aria-label="About"><svg viewBox="0 0 24 24"><path d="M9 2.5h6M12 2.5V5"/><rect x="5.5" y="5" width="13" height="13" rx="3"/><path d="M5.5 11.5h13M8.5 21l1.5-3M15.5 21 14 18"/><path d="M8.800 14.800h.1M15.100 14.800h.1"/></svg></button>
-    <div class="ttl"><h1>Leipzig <i>Netz</i><small>3D</small></h1>
+    <div class="ttl"><h1>Leipzig <i>Netz</i><small>3D · V3</small></h1>
       <div class="sub"><span id="dateBadge">Scheduled</span><span class="nogps" title="Positions are calculated from the timetable">Not GPS</span></div></div>
     <button class="langsw" id="langBtn" title="Language / Sprache" aria-label="Language: English / Deutsch"><span>EN</span><span>DE</span></button>
   </div>
@@ -476,7 +476,7 @@
     <button class="ctl icon" id="layersBtn" title="Layers" aria-label="Layers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3.5 8 12 12.5 20.5 8zM3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16"/></svg></button>
     <button class="ctl icon" id="rainBtn" title="Day / night and weather"></button>
   </div>
-  <nav id="tabs3"><button></button><button></button><button></button></nav>
+  <nav id="tabs3"><button></button><button></button><button></button><button></button></nav>
 </header>
 <section class="panel" id="networkPanel" hidden></section>
 <div id="coverage"></div>
@@ -489,12 +489,13 @@
   <label><input type="checkbox" id="opt3d" checked> 3D buildings</label>
   <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
+  <label><input type="checkbox" id="optAir" checked> Aerial imagery</label>
   <label><input type="checkbox" id="optShadows" checked> Shadows</label>
 </section>
 
 <section class="panel" id="sky">
   <div class="skyrow"><span>Light</span>
-    <button data-light="day">☀️ Day</button><button data-light="night">🌙 Night</button><button data-light="auto">🌗 Auto</button></div>
+    <button data-light="gold">Golden hour</button><button data-light="day">☀️ Day</button><button data-light="night">🌙 Night</button><button data-light="auto">🌗 Auto</button></div>
   <div class="skyrow"><span>Weather</span>
     <button data-wx="sun">Clear</button><button data-wx="rain">🌧 Rain</button><button data-wx="snow">❄️ Snow</button></div>
   <div class="skynote">Auto follows the clock: sunrise, sunset and night.</div>
@@ -570,7 +571,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Timetable, not GPS":"Fahrplan, kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
+  "Aerial imagery":"Luftbilder", "Golden hour":"Abendlicht", "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
   "Base map":"Grundkarte", "Positions are calculated from the timetable":"Positionen aus dem Fahrplan berechnet",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -765,7 +766,7 @@ function applyLang(){
 }
 
 const CAMERAS = {
-  centre:   {center:[12.38035,51.34365], zoom:16.85, pitch:63, bearing:8},
+  centre:   {center:[12.38057,51.34394], zoom:18.28, pitch:72, bearing:-14},
   hbf:      {center:[12.382,51.3455], zoom:15.4, pitch:58, bearing:12},
   augustus: {center:[12.380,51.3395], zoom:15.6, pitch:58, bearing:-30},
   goerdeler:{center:[12.369,51.3420], zoom:15.4, pitch:58, bearing:25},
@@ -1873,8 +1874,10 @@ function exStep(dt){
       const d = angTo(goal + (back ? 180 : 0)), lim = Math.abs(d) > 60 && !back ? Math.min(top, 6) : top;             // slower in a tight bend
       if (EX.speed*dir < 0 || Math.abs(EX.speed) > Math.abs(lim)) EX.speed += clamp(lim - EX.speed, -2.2*v.acc*dt, 2.2*v.acc*dt);
       else EX.speed += clamp(lim - EX.speed, -(back ? 0.7 : 1)*v.acc*push*dt, v.acc*push*dt);
-      const rate = Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed), 420/Math.max(4, Math.abs(EX.speed)));            // wider bends at speed
-      EX.heading += clamp(d*1.6, -rate, rate)*dt;
+      const grip=state.weather==="snow"?.45:state.weather==="rain"?.72:1;
+      const rate = Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed), 395*grip/Math.max(4, Math.abs(EX.speed)));            // wider bends at speed
+      EX.steer=((EX.steer||0)+(clamp(d*1.85,-rate,rate)-(EX.steer||0))*(1-Math.exp(-dt*9)));
+      EX.heading += clamp(EX.steer,-rate,rate)*dt;
     } else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
   }
   wetStep(dt);
@@ -2048,7 +2051,7 @@ function startExplore(mode){
   $("exMenu").style.display = "none";
   document.body.classList.add("exploring");
   const first = !EX.on;
-  EX.mode = mode; EX.speed = 0; EX.esc = null;
+  EX.mode = mode; EX.steer=0; EX.speed = 0; EX.esc = null;
   if (first){
     const c = map.getCenter();
     EX.lon = c.lng; EX.lat = c.lat; EX.heading = EX.camBrg = map.getBearing();
@@ -2143,7 +2146,7 @@ function cycleAvatar(){                    // tap on the avatar: next vehicle / 
 }
 function placeExUI(){
   const ctr = $("controls").getBoundingClientRect(), bar = $("exBar"), gar = $("exGarage");
-  if (innerWidth > 700){                   // desktop: game HUD just above the timeline
+  if (innerWidth > 700 && !EX.ride){       // keep cab instruments unobstructed during rides
     bar.style.top = "auto"; bar.style.bottom = Math.round(innerHeight - ctr.top + 10) + "px";
     gar.style.top = "auto"; gar.style.bottom = Math.round(innerHeight - ctr.top + 10 + bar.offsetHeight + 8) + "px";
   } else {                                 // phone: under the header
@@ -2404,7 +2407,7 @@ function inCity(lon, lat){
 
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
 const WEATHERS = ["sun", "rain", "snow"];
-state.weather = "sun"; state.light = "day"; state.opts.shadows = true; state.opts.dark = false;
+state.weather = "sun"; state.light = "gold"; state.opts.shadows = true; state.opts.dark = false;
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
 const smoothstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
@@ -2434,12 +2437,12 @@ function setPaint(layer, prop, val){
   map.setPaintProperty(layer, prop, val);
 }
 function updateAtmosphere(){
-  const sp = state.light === "day" ? {alt:35, az:195} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
+  const sp = state.light === "gold" ? {alt:9.5,az:239} : state.light === "day" ? {alt:35, az:195} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
   const wet = state.weather === "rain" ? 1 : 0, snow = state.weather === "snow" ? 1 : 0;
   const alt = sp.alt, rad = Math.PI/180;
   const day = smoothstep(-7, 4, alt), night = 1 - day;
   const golden = smoothstep(-3, 2, alt) * (1 - smoothstep(6, 14, alt));
-  const k = Math.min(1, 0.35/Math.tan(Math.max(alt, 3)*rad));   // shadow length per metre of height: short, even with the low winter sun
+  const k = Math.min(1.7, 0.72/Math.tan(Math.max(alt, 3)*rad));   // shadow length per metre of height: short, even with the low winter sun
   Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, snow, k,
     shadow: state.opts.shadows && wet === 0 && !snow ? smoothstep(1, 7, alt) : 0,
     sx: -Math.sin(sp.az*rad)*k, sy: Math.cos(sp.az*rad)*k,
@@ -2447,7 +2450,7 @@ function updateAtmosphere(){
   const r3 = v => Math.round(v*1000)/1000;
   const dark = state.opts.dark;          // dark map: no time-of-day tint on top of it
   setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.58*night));
-  setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.08*golden*(1 - wet)));
+  setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.125*golden*(1 - wet)));
   // rain: a darker grey veil; snow: a white veil over the land (snow cover)
   setPaint("tint-weather", "fill-color", snow ? "#eef3f8" : "#3f4a58");
   setPaint("tint-weather", "fill-opacity", r3(snow ? 0.3*(0.4 + 0.6*day) : 0.24*wet*(0.45 + 0.55*day)));
@@ -2496,7 +2499,7 @@ function applyAtmosphereToScene(L){
   L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
-  L.shadowMat.opacity = 0.22*atm.shadow;
+  L.shadowMat.opacity = 0.37*atm.shadow;
   const w = atm.windows*0.85;
   L.glowMat.opacity = w;
   if (L.glowMatSb){
@@ -2679,7 +2682,7 @@ function chunkTrees(cx, cy, bucket){
   return out;
 }
 // each square's trees as ready-made instance matrices and colours, relative to the fixed point G
-const TREE_GREEN = {leafy:[[0.27, 0.44, 0.20], [0.42, 0.55, 0.25]], conifer:[[0.15, 0.31, 0.20], [0.21, 0.39, 0.24]]};
+const TREE_GREEN = {leafy:[[0.10, 0.24, 0.16], [0.37, 0.48, 0.19]], conifer:[[0.15, 0.31, 0.20], [0.21, 0.39, 0.24]]};
 const _tm = {m4:null, q:null, e:null, v:null, s:null};
 // density by distance from the view centre: full near, thinner farther (tiny on screen there)
 const TREE_LEVELS = [1, 0.5, 0.3, 0.16, 0.08, 0.04];
@@ -2810,8 +2813,8 @@ function swayMaterial(color, crown){
   const m = new THREE.MeshLambertMaterial({color, side:THREE.DoubleSide});
   m.onBeforeCompile = sh => {
     sh.uniforms.uTime = TREES.time; sh.uniforms.uWind = TREES.wind; sh.uniforms.uSnow = TREES.snow;
-    sh.vertexShader = "uniform float uTime; uniform vec3 uWind; varying float vUp;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
-      vUp = normal.z;
+    sh.vertexShader = "uniform float uTime; uniform vec3 uWind; varying vec3 vLeaf; varying float vUp;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vUp = normal.z; vLeaf=position;
       #ifdef USE_INSTANCING
         vec2 c0 = normalize(instanceMatrix[0].xy), c1 = normalize(instanceMatrix[1].xy);
         float ph = atan(c0.y, c0.x)*3.0;
@@ -2820,8 +2823,15 @@ function swayMaterial(color, crown){
         vec2 off = uWind.xy*(sw*uWind.z*tz*tz);
         transformed.x += dot(off, c0); transformed.y += dot(off, c1);
       #endif`);
-    sh.fragmentShader = "uniform float uSnow; varying float vUp;\n" + sh.fragmentShader.replace("#include <color_fragment>",
-      crown ? "#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 1.0), uSnow*clamp(0.45 + 0.75*vUp, 0.0, 1.0));"
+    sh.fragmentShader = "uniform float uSnow; varying vec3 vLeaf; varying float vUp;\n" + sh.fragmentShader.replace("#include <color_fragment>",
+      crown ? `#include <color_fragment>
+      vec3 p=vLeaf*vec3(19.,23.,17.);
+      float tuft=sin(p.x+cos(p.y))*sin(p.y+p.z)*cos(p.z+p.x);
+      float leaf=fract(sin(dot(floor(p*4.),vec3(3.21,6.12,8.52)))*419.33);
+      float closeup=1.-smoothstep(.2,1.3,length(fwidth(p)));
+      diffuseColor.rgb *= .55+.60*smoothstep(.22,.94,vLeaf.z)+.38*tuft+.35*(leaf-.5)*closeup;
+      diffuseColor.rgb += vec3(.08,.063,.01)*max(0.,tuft+vUp*.65);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 1.0), uSnow*clamp(0.45 + 0.75*vUp, 0.0, 1.0));`
             : "#include <color_fragment>");
   };
   return m;
@@ -3336,6 +3346,16 @@ function addMapLayers(){
     map.addLayer({id:"green", type:"raster", source:"green", minzoom:13.5, paint:{"raster-fade-duration":200, "raster-opacity":["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.95]}},
                  base.find(l => l.type !== "background" && l.type !== "raster" && l["source-layer"])?.id);
   }
+  if(hasVector && !rasterBase && !map.getSource("aerial")){
+    const lng=x=>x/16384*360-180,lat=y=>Math.atan(Math.sinh(Math.PI*(1-y/8192)))*180/Math.PI;
+    map.addSource("aerial",{type:"raster",tiles:[new URL("aerial/",location.href).href+"{x}/{y}.jpg"],
+      tileSize:512,minzoom:14,maxzoom:14,bounds:[lng(8751.001),lat(5464.999),lng(8759.999),lat(5456.001)],
+      attribution:"GeoSN DOP RGB · dl-de/by-2-0"});
+    map.addLayer({id:"aerial",type:"raster",source:"aerial",minzoom:13.6,
+      layout:{visibility:$("optAir").checked?"visible":"none"},
+      paint:{"raster-opacity":["interpolate",["linear"],["zoom"],13.6,0,14.6,.92,17,.79,20,.50],
+      "raster-fade-duration":250,"raster-saturation":-.18,"raster-contrast":.07}},map.getLayer("water-colour")?"water-colour":waterBefore);
+  }
   // snow cover (only shown in snow): above the map's land and water, below its roads
   if (hasVector && !rasterBase)
     for (const sl of ["landcover", "landuse", "park"]) if (!map.getLayer("snow-" + sl))
@@ -3462,7 +3482,7 @@ function sinkUnderBuildings(){
   if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
-const OUR_LAYERS = new Set(["water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
+const OUR_LAYERS = new Set(["aerial","water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
   "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
@@ -5136,6 +5156,7 @@ $("baseMap").onchange = e => {
   const u = new URL(location.href); u.searchParams.set("map", e.target.value); history.replaceState(null, "", u);
   atmLast = {}; atmDirty = true;
 };
+$("optAir").onchange=e=>{if(map.getLayer("aerial"))map.setLayoutProperty("aerial","visibility",e.target.checked?"visible":"none")};
 $("optShadows").onchange = e => { state.opts.shadows = e.target.checked; atmDirty = true; repaint(); };
 $("modeTram").onclick = () => { state.showTram=!state.showTram; $("modeTram").classList.toggle("off",!state.showTram); lastVehRender = 0; repaint(); };
 $("modeBus").onclick  = () => { state.showBus=!state.showBus;  $("modeBus").classList.toggle("off",!state.showBus); lastVehRender = 0; repaint(); };
@@ -5197,10 +5218,12 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
 <script src="search.js"></script>
 <script src="survey.js"></script>
+<script src="rail-detail.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
 <script src="landmarks3d.js"></script>
 <script src="models3d.js"></script>
+<script src="cab.js"></script>
 <script src="explore3d.js"></script>
 <script src="extras.js"></script>
 <script src="stations3d.js"></script>

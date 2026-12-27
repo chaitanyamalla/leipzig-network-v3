@@ -229,26 +229,97 @@ const BUILD = {
       if (/Dach/.test(n)) return {wall:"#cdbf9f", roof:"#6d7378", sid:3};
       return {wall:"#d9cba8", roof:p.r === "gabled" ? "#7a7f82" : "#a5a49c", sid:p.h > 14 && (p.m || 0) < 1 ? LSID.historic : 3};
     });
+    // OSM 415092732, 734–738. Ends of each roof centreline, span and
+    // height in metres. Only the supports and glazing pattern are inferred.
+    for(const [lon,lat,lng,phi,width] of [
+      [12.3797545,51.3443104,12.38030965,51.3440804,4],
+      [12.3804108,51.3439126,12.3809655,51.3436844,5.43],
+      [12.3796612,51.3442187,12.38021715,51.34399175,5.72],
+      [12.3795677,51.3441308,12.38012285,51.3439008,4],
+      [12.3803147,51.3438225,12.38087115,51.3435929,4],
+      [12.3805038,51.3440027,12.38106125,51.3437739,4]
+    ]){
+      const o=mercOrigin(lon,lat),b=mercOrigin(lng,phi),h=mercOrigin(...L.o);
+      const dx=(b.x-o.x)/o.m,dy=(o.y-b.y)/o.m,l=Math.hypot(dx,dy),w=width/2;
+      K.at((o.x-h.x)/h.m,(h.y-o.y)/h.m,Math.atan2(dy,dx));
+      const steel=H("#354854"), zinc=H("#9faeb0"), glass=H("#628595");
+      for(let j=0;j<=7;j++){
+        const x=l*j/7;
+        if(j>0&&j<7){
+          K.cyl(x,0,.108,.13,3.8,steel,10);
+          K.cyl(x,0,.18,.13,.55,zinc,10);
+          for(const d of [-1,1])K.bar([x,0,2.77],[x,d*w*.83,3.58],.115,steel);
+          K.box(x,0,.17,2*w,3.55,3.7,steel);
+          if(j===1||j===6){
+            K.box(x-.88,0,1.76,.18,2.39,2.93,steel);
+            for(const d of [-1,1])for(let row=0;row<2;row++){
+              K.box(x-.88,d*.098,1.69,.025,2.42+row*.23,2.63+row*.23,H("#101c29"));
+              for(let i=0;i<13;i++)K.box(x-1.6+i*.107,d*.119,.071,.016,2.5+row*.23,2.56+row*.23,H("#ffc44d"));
+            }
+          }
+        }
+        if(j===7)break;
+        for(const d of [-1,1]){
+          K.box(x+l/14,d*w,l/7,.11,3.56,3.78,steel);
+          K.box(x+l/14,d*w*.64,l/7-.35,.095,3.535,3.575,H("#fff1ce"));
+        }
+        for(let band=0;band<6;band++){
+          const a=-w+band*width/6,b=a+width/6,top=y=>4-.32*(y/w)**2;
+          K.quad([x,a,top(a)],[x+l/7,a,top(a)],[x+l/7,b,top(b)],[x,b,top(b)],band===0||band===5?zinc:glass);
+          for(let k=0;k<4;k++){
+            const t=x+l/7*k/4;
+            K.bar([t,a,top(a)],[t,b,top(b)],k?.052:.12,steel);
+          }
+        }
+      }
+      K.at(0,0);
+    }
     const halls = L.parts.filter(p => /^(West|Ost)halle$/.test(p.n || "")).map(p => ({p, B:boxOf(p.p[0][0])}));
     if (halls.length === 2){
       const [a, b] = halls.map(h => h.B.c), d = Math.hypot(b[0] - a[0], b[1] - a[1]), t0 = [(b[0] - a[0])/d, (b[1] - a[1])/d];
       let n = [t0[1], -t0[0]]; if (n[1] > 0) n = n.map(v => -v);                    // the front looks to the south-west
       const t = [-n[1], n[0]];
       for (const {p, B} of halls){
-        const e = edgeLongest(p.p[0][0], n); if (!e) continue;
-        for (let i = -1; i <= 1; i++) K.arch(e.m[0] + t[0]*i*11.5, e.m[1] + t[1]*i*11.5, t, 8.6, 1.2, 17.5, H("#33424f"), 0.5, H("#eee4cc"));
-        for (let i = -2; i <= 2; i++){ const x = e.m[0] + t[0]*(i*11.5 + (i < 0 ? 5.75 : i > 0 ? -5.75 : 0)), y = e.m[1] + t[1]*(i*11.5 + (i < 0 ? 5.75 : i > 0 ? -5.75 : 0));
-          if (i) { K.cyl(x + n[0]*1.1, y + n[1]*1.1, 0.8, 0, 18.4, H("#e3d6b6"), 10); K.figure(x + n[0]*1.1, y + n[1]*1.1, 18.4, 3.4, H("#cfc09c")); } }
-        K.at(e.m[0] + n[0]*2.5, e.m[1] + n[1]*2.5, Math.atan2(t[1], t[0])); K.box(0, 0, 40, 5, 0, 0.5, H("#c9c1ae")); K.at(0, 0);
+        // Locate the street elevation by projecting the outermost points.
+        // The small entrance annex is 3 m in front of the main hall.
+        const depth=Math.max(...p.p[0][0].map(q=>(q[0]-B.c[0])*n[0]+(q[1]-B.c[1])*n[1]))+3.45;
+        K.at(B.c[0]+n[0]*depth,B.c[1]+n[1]*depth,Math.atan2(t[1],t[0]));
+        const limestone=H("#beab89"),stone=H("#e1ccab"),bronze=H("#343a37"),glass=H("#284554");
+        K.box(0,1.3,29,3.2,.32,17.92,limestone);
+        for(let i=-1;i<=1;i++){
+          const x=i*9.4;
+          K.arch(x,0,[1,0],7.25,.4,16.9,glass,.42,stone,.83);
+          for(let j=-4;j<=4;j++){
+            const dz=3*Math.sqrt(1-(j/4.5)**2);
+            K.box(x+j*.8,-.52,.115,.16,.42,13.89+dz,bronze);
+          }
+          for(let j=1;j<=7;j++)K.box(x,-.54,7.24,.16,j*1.95,j*1.95+.13,bronze);
+          for(let j=-1;j<=1;j++){
+            K.box(x+2.32*j,-.58,2.25,.24,.31,3.51,bronze);
+            K.box(x+2.32*j,-.73,2.06,.08,.56,3.3,H("#476370"));
+            K.box(x+2.32*j,-.8,.07,.07,.4,3.38,stone);
+          }
+        }
+        for(const x of [-14.1,-4.7,4.7,14.1]){
+          K.cyl(x,-.58,.72,.26,17.45,stone,14);
+          K.box(x,-.53,1.78,1.88,.18,1.31,limestone);
+          K.box(x,-.53,1.75,1.72,16.65,17.4,stone);
+          K.figure(x,-.4,18.48,2.8,stone);
+        }
+        for(const z of [3.65,17.45,18.16])K.box(0,-.45,30.25,1.9,z,z+.32,stone);
+        K.box(0,-3.35,37,6.72,3.91,4.1,H("#537183"));
+        for(let i=-18;i<=18;i+=2)K.box(i,-3.35,.115,6.91,3.8,4.18,bronze);
+        K.box(0,-6.76,37,.22,3.79,4.18,bronze);
+        for(const x of [-17,-8,8,17])K.cyl(x,-5.7,.095,.15,3.93,bronze,8);
+        K.at(0,0);
       }
-      // the clock between the halls, over the long front
-      const m = [(a[0] + b[0])/2 + n[0]*30, (a[1] + b[1])/2 + n[1]*30], ang = Math.atan2(t[1], t[0]);
-      K.at(m[0], m[1], ang); K.box(0, 0, 9, 2, 15, 21, H("#d9cba8"), 0, H("#7a7f82")); K.at(0, 0);
-      const disc = (r, off, col) => { for (let i = 0; i < 20; i++){ const q = k => { const w = k/20*2*Math.PI; return [m[0] + t[0]*Math.cos(w)*r + n[0]*off, m[1] + t[1]*Math.cos(w)*r + n[1]*off, 18.2 + Math.sin(w)*r]; };
-        K.tri([m[0] + n[0]*off, m[1] + n[1]*off, 18.2], q(i), q(i + 1), col); } };
-      disc(2.1, 1.05, DARK); disc(1.85, 1.1, H("#fbf8ee"));
-      K.bar([m[0] + n[0]*1.2, m[1] + n[1]*1.2, 18.2], [m[0] + n[0]*1.2, m[1] + n[1]*1.2, 19.8], 0.18, DARK);
-      K.bar([m[0] + n[0]*1.2, m[1] + n[1]*1.2, 18.2], [m[0] + n[0]*1.2 + t[0]*1.1, m[1] + n[1]*1.2 + t[1]*1.1, 18.5], 0.22, DARK);
+      const m=[(a[0]+b[0])/2+n[0]*10.6,(a[1]+b[1])/2+n[1]*10.6];
+      const ang=Math.atan2(t[1],t[0]);
+      K.at(...m,ang);
+      K.box(0,.15,9,3,14.9,21.3,H("#c6ae89"));
+      K.box(0,.12,9.7,3.5,21.3,21.69,H("#776857"));
+      K.at(0,0);
+      K.dial={m,ang};
     }
   },
   volki(K, L){
@@ -486,6 +557,28 @@ const EXTRA_LANDS = {mende:{o:[12.38062, 51.33836], parts:[]}};
   } catch (e){ console.warn("landmarks", e); }
 })();
 function underLandmark(x, y){ return LANDS.rings.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && pointInRing(x, y, b.r)); }
+function stationClock(mesh,{m,ang}){
+  const group=new THREE.Group();
+  group.position.set(m[0],m[1],18.24);
+  group.rotation.order="ZXY"; group.rotation.z=ang;group.rotation.x=Math.PI/2;
+  const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
+  const ctx=canvas.getContext("2d");ctx.translate(128,128);
+  for(const [r,c] of [[128,"#242b32"],[116,"#fff8df"]]){
+    ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();
+  }
+  ctx.fillStyle="#1d252c";
+  for(let i=0;i<60;i++){
+    ctx.fillRect(i%5?-1:-4,-110,i%5?2:8,i%5?8:22);
+    ctx.rotate(Math.PI/30);
+  }
+  const face=new THREE.Mesh(new THREE.CircleBufferGeometry(2.42,64),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas)}));
+  face.position.z=1.42;group.add(face);
+  mesh.hands=[1.33,1.95].map((l,i)=>{
+    const hand=new THREE.Mesh(new THREE.BoxBufferGeometry(i?.112:.18,l+.25,.05).translate(0,l/2-.125,0),new THREE.MeshBasicMaterial({color:0x151d27}));
+    group.add(hand);hand.position.z=1.48+i*.08;return hand;
+  });
+  mesh.add(group);
+}
 function placeLandmarks(layer, o, m0){
   if (!LANDS.ready) return;
   const on = map.getZoom() >= 14; let built = false;
@@ -496,12 +589,16 @@ function placeLandmarks(layer, o, m0){
     if (near && !M && !built){
       const K = new Kit(); built = true;                                           // one per frame
       try { BUILD[k](K, L); } catch (e){ console.warn("landmark " + k, e); }
-      M = new THREE.Mesh(K.geometry(), layer.mat); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
+      M = new THREE.Mesh(K.geometry(), layer.mat); if(K.dial)stationClock(M,K.dial); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
       map.triggerRepaint();
     }
     if (!M) continue;
     if (M.parent !== layer.scene) layer.scene.add(M);
     M.material = layer.mat; M.visible = near;
+    if(M.hands){
+      M.hands[0].rotation.z=-Math.PI*2*(state.t%43200)/43200;
+      M.hands[1].rotation.z=-Math.PI*2*(state.t%3600)/3600;
+    }
     const s = L.G.m/m0; M.matrix.makeScale(s, s, s).setPosition(x, y, (k === "volki" && typeof BRIDGES !== "undefined" && BRIDGES.O ? 4.8 : 0)*s);       // the monument stands on its mound
   }
 }
