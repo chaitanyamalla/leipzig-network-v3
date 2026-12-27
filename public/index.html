@@ -9,6 +9,7 @@
 <link href="lib/maplibre-gl-4.7.1.css" rel="stylesheet">
 <script src="lib/maplibre-gl-4.7.1.js"></script>
 <script src="lib/three-r128.min.js"></script>
+<script src="bus-paths.js"></script>
 <style>
   *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b}
   #map{position:absolute;inset:0}
@@ -3667,9 +3668,14 @@ function segmentFor(cur, nxt){
   let seg = segCache.get(key);
   if (!seg){
     const revKey = `${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}>${cur[2].toFixed(5)},${cur[3].toFixed(5)}`;
-    const fwd = state.data.segments?.[key];
+    const extra = typeof BUS_PATHS!=="undefined" && BUS_PATHS[key];
+    let fwd = state.data.segments?.[key];
+    // At Lausen the old inbound shape terminates on the tram loop.
+    if(extra && fwd && key==="12.26017,51.30389>12.25988,51.30630" &&
+       distM(fwd.at(-1),extra.at(-1))>40) fwd=extra;
     const rev = !fwd && state.data.segments?.[revKey];
-    let pts = fwd || (rev ? [...rev].reverse() : [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
+    // Do not reverse a replacement bus shape on a one-way street.
+    let pts = fwd || (rev ? [...rev].reverse() : extra || [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
     // Older routes start/end with a leg out to the platform point beside the track;
     // vehicles stop on the track instead (no spike at every stop).
     const A = [cur[2],cur[3]], B = [nxt[2],nxt[3]];

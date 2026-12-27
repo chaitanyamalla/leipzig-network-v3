@@ -49,6 +49,8 @@ python3 scripts/survey.py /path/to/shapefiles
 
 The [daily workflow](.github/workflows/daily-data.yml) builds timetable days from DELFI and replaces the generated `daily-data` branch. Keep manual edits on main. The browser requests the Berlin date from that branch, then the original project's daily feed. If neither is available, a labelled sample day loads from the repository. Vehicle locations are simulated from the timetable. Delays, diversions and current construction can differ. Use official services for travel decisions.
 
+To fill missing bus geometry, run `python3 scripts/bus_gaps.py Leipzig.osm.pbf public/data.json day1.json day2.json` with day files from the daily-data branch. This finds directed routes on mapped streets and favours ways assigned to the bus line. It cannot verify current diversions or every turn restriction. A straight connector can remain when the graph has no plausible path.
+
 ## Regression checks
 
 ```sh
