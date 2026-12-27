@@ -9,6 +9,12 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Explore** has views of Leipzig Nord, Leutzsch, MDR, Zeppelinbrücke and the City Tunnel. Walk or drive through the city and photograph landmarks to collect postcards in this browser.
 - The map continues into the surrounding region. Detailed simulation and timetable coverage still end near the city boundary.
 
+[Zeppelinbrücke](https://leipzig-network-v3.vercel.app/?view=zeppelin) · [Leipzig Nord](https://leipzig-network-v3.vercel.app/?view=nord) · [Leipzig MDR](https://leipzig-network-v3.vercel.app/?view=mdr) · [Leutzsch](https://leipzig-network-v3.vercel.app/?view=leutzsch) · [Region](https://leipzig-network-v3.vercel.app/?view=region)
+
+![Leipzig Hauptbahnhof in the V3 replay](docs/hauptbahnhof.jpg)
+
+[Bridge preview](docs/zeppelin.jpg) · [Tunnel entrance preview](docs/tunnel.jpg)
+
 ## Run locally
 
 Serve the included assets from the repository root with Python 3.
@@ -51,6 +57,7 @@ DETAIL=1 node tests/routes.cjs public /path/to/day.json
 python3 tests/geometry.py
 npm install --no-save --package-lock=false playwright
 node tests/browser.cjs
+node tests/crossings.cjs
 ```
 
 The route check measures joins and distance to the nearest mapped rail every four metres across distinct tram and S-Bahn sections. A nearby rail could be the wrong parallel track. The geometry test checks platform triangles and horizontal clearances, street rings and building tile indices. The browser test requires Chrome and a running server. Set URL to run against a deployment and SHOTS to an existing directory for screenshots.

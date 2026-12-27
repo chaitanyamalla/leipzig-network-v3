@@ -3409,7 +3409,7 @@ function addMapLayers(){
   }
   if(vectorSrc){
     for(const l of base)if(l.type==="symbol"&&["poi","housenumber"].includes(l["source-layer"]))map.setLayoutProperty(l.id,"visibility","none");
-    for(const l of base)if(l.type==="symbol"&&l["source-layer"]==="transportation_name")
+    for(const l of base)if(l.type==="symbol"&&["transportation_name","water_name","waterway"].includes(l["source-layer"]))
       map.setPaintProperty(l.id,"text-opacity",["interpolate",["linear"],["zoom"],15.5,1,16.7,0]);
   }
   if (state.data && state.opts.stops && !map.getSource("network")){

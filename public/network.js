@@ -19,7 +19,7 @@
     centre:[12.38035,51.34365,16.85,63,8], skyline:[12.378,51.3405,15.4,59,-24],
     nord:[12.40096,51.36416,18.3,64,120], mdr:[12.3868,51.3208,18.4,58,-114],
     leutzsch:[12.3038,51.35393,17.9,59,-60], zeppelin:[12.3473,51.3397,18.1,62,-55],
-    lindenau:[12.32153,51.33377,18,63,45],portal:[12.3799,51.3514,17.5,59,105],
+    lindenau:[12.32153,51.33377,18,63,45],portal:[12.38703,51.35095,18.75,61,-140],
     region:[12.387,51.34,10.1,0,0]
   };
   const names={centre:['Station square','Bahnhofsvorplatz'],skyline:['City centre','Innenstadt'],nord:['Leipzig Nord'],mdr:['Leipzig MDR'],leutzsch:['Leipzig-Leutzsch'],zeppelin:['Zeppelinbrücke'],lindenau:['Leipzig-Lindenau'],portal:['City Tunnel · Nord'],region:['Leipzig region','Leipzig & Umland']};
@@ -27,6 +27,17 @@
     CAMERAS[id]={center:[lng,lat],zoom,pitch,bearing};
     if(id!=="centre")$("camera").add(new Option(id,id),id==="skyline"?1:undefined);
   }
+  // Link directly to a named view without accepting arbitrary coordinates.
+  const view=new URLSearchParams(location.search).get("view");
+  if(view&&Object.hasOwn(CAMERAS,view)&&!window.__lnrResume){
+    $("camera").value=view;
+    map.jumpTo(CAMERAS[view]);
+  }
+  $("camera").addEventListener("change",()=>{
+    const url=new URL(location.href);
+    url.searchParams.set("view",$("camera").value);
+    history.replaceState(history.state,"",url);
+  });
   function localize(){
     tabs.forEach((b,i)=>{
       b.innerHTML=signs[i]+[tr("Lines","Linien"),tr("Plan a trip","Fahrplan"),tr("Explore","Entdecken")][i];
@@ -142,7 +153,7 @@
   };
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
-      '<h3>'+tr("Tracks & crossings","Gleise & Brücken")+'</h3><div class="places3">'+['nord','leutzsch','mdr','zeppelin','portal','region'].map(k=>btn(names[k][LANG==="de"?1:0]||names[k][0],()=>{close();$("camera").value=k;$("camera").onchange({target:$("camera")})})).join("")+'</div>'+
+      '<h3>'+tr("Tracks & crossings","Gleise & Brücken")+'</h3><div class="places3">'+['nord','leutzsch','mdr','zeppelin','portal','region'].map(k=>btn(names[k][LANG==="de"?1:0]||names[k][0],()=>{close();$("camera").value=k;$("camera").dispatchEvent(new Event("change"))})).join("")+'</div>'+
       '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Choose a sight, then take a photo nearby. Your collection stays on this device.","Wähle ein Ziel und fotografiere es vor Ort. Die Sammlung bleibt auf diesem Gerät.")+'</p>'+
       SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("");
   }
