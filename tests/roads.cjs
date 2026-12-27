@@ -11,6 +11,8 @@ const url=process.env.URL||'http://127.0.0.1:4183/';
    page.on('console',m=>{if(/city-3d|^streets-3d|WebGL: INVALID|^vehicles-3d|^3d layer|^THREE.WebGLProgram/.test(m.text()))errors.push(m.text().slice(0,200))});
    await page.goto(url+'?view=ring&lang=en',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>STREETS.paint && CITYLOOK.traffic.signals?.length && cityStreetsLayer.lenses.count && TREES.real && vehicleLayer.trees.leafy.count);
+   // The fallback trees remain on screen until the next chunk upload.
+   await page.waitForFunction(()=>TREES.list.filter(t=>t.family<8).length>100);
    const report=await page.evaluate(()=>{
      const here=CITYLOOK.s.chunks.get("2870,18918");
      const phase=[0,29,33,71].map(t=>signalPhase(Math.PI/2,t));
