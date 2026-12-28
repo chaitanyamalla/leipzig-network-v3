@@ -26,27 +26,22 @@ function reserveSpace(c,b){
   ROAD_SPACE.get(key).push(c);
   c.spaceKey=key;c.box=b;
 }
-// Last resort for an immobile queue on a road with no usable shoulder.
-// Exempt just the blocking pair, never transit or another responding unit.
+// A blocked response must clear the whole queue, including blockers beyond
+// the turn. Keep the exception local to the responder and ordinary cars.
 function rescuePass(a,b){
-  return (a.passToken&&a.passToken===b.vehicleToken)||(b.passToken&&b.passToken===a.vehicleToken);
+  return (a.escape>0&&!urgentCar(b))||(b.escape>0&&!urgentCar(a));
 }
 function releaseRescue(T,e){
-  if(e.passToken){
-    const m=T.cars.find(c=>c.vehicleToken===e.passToken);
-    if(!m||m.pending||Math.hypot(m.box.x-e.box.x,m.box.y-e.box.y)>16||
-       (!footprintsMeet(e.box,m.box)&&((m.box.x-e.box.x)*e.box.u+(m.box.y-e.box.y)*e.box.v<0||m.go*m.v>5))){
-      e.passToken=null;e.blockedTime=0;
-    }
+  if(e.blockedTime>=1.2&&!e.escape){
+    e.escape=14;
+    e.wait=0;
   }
-  if(e.passToken||!(e.blockedTime>1.2))return;
-  let closest=14;
-  for(const m of T.cars){
-    if(m.pending||urgentCar(m)||m.go*m.v>2.5||Math.abs(m.box.z-e.box.z)>1.5)continue;
-    const dx=m.box.x-e.box.x,dy=m.box.y-e.box.y;
-    const d=dx*e.box.u+dy*e.box.v;
-    if(d<=0||d>=closest||Math.abs(dx*e.box.v-dy*e.box.u)>m.body.w+e.body.w+.12)continue;
-    closest=d;e.passToken=m.vehicleToken;
+  if(e.escape>0&&e.escape<=1){
+    // End only once the rear bumper is clear. Never remove an overlapping
+    // vehicle from the scene as the responder returns to normal driving.
+    const overlap=T.cars.some(m=>!m.pending&&!urgentCar(m)&&footprintsMeet(e.box,m.box));
+    e.escape=overlap?3:0;
+    e.blockedTime=0;
   }
 }
 function occupiedSpace(c,b){
@@ -151,6 +146,9 @@ function tramPass(T,c){
 }
 function emergencyCorridor(T,e){
   const a=e.box;
+  e.onTramLane=false;
+  // Do not keep an entire corridor stopped while waiting for transit.
+  if(e.blockedTime>2)return;
   // Give approaching traffic an early warning. Do not send drivers across
   // the kerb if a road is too narrow for passing.
   let narrow=false,blocked=false;
@@ -178,7 +176,6 @@ function emergencyCorridor(T,e){
     c.targetShift=shift;c.yielding=true;
     e.targetShift=-e.lane;
   }
-  e.onTramLane=false;
   if(blocked){
     const shift=tramPass(T,e);
     if(shift!==null){
@@ -204,7 +201,6 @@ function planStreetTraffic(T){
   const candidates=[],active=[],urgent=[];
   // Existing traffic takes precedence over a newly streamed or recycled car.
   for(const c of T.cars){
-    c.vehicleToken??={};
     c.body=streetBody(c);c.targetShift=0;c.yielding=false;c.gate=Infinity;
     if(c.pending)continue;
     const b=vehicleBox(c,streetCarPose(c));
@@ -218,7 +214,10 @@ function planStreetTraffic(T){
       reserveSpace(c,b);c.pending=false;c.go=urgentCar(c)?1:0;
     }
     if(urgentCar(c))urgent.push(c);
-    if(c.clearing>0){active.push(c.crossing);continue}
+    if(c.clearing>0){
+      if(!(c.blockedTime>2))active.push({...c.crossing,responder:urgentCar(c)});
+      continue;
+    }
     const left=c.dir>0?c.ln.len-c.s:c.s;
     if(left>(urgentCar(c)?65:36))continue;
     const opts=T.links.choices(c.ln,c.dir);
@@ -235,7 +234,8 @@ function planStreetTraffic(T){
     (b.c.queueTime||0)-(a.c.queueTime||0)||a.left-b.left||a.c.seed-b.c.seed);
   for(const req of candidates){
     const {c,left,x,y,z,hold}=req,b=c.box;
-    const conflict=active.some(r=>Math.abs(r.z-z)<1.65&&Math.hypot(r.x-x,r.y-y)<Math.max(r.radius,req.radius)+1);
+    req.responder=urgentCar(c);
+    const conflict=active.some(r=>(!c.escape||r.responder)&&Math.abs(r.z-z)<1.65&&Math.hypot(r.x-x,r.y-y)<Math.max(r.radius,req.radius)+1);
     const inside=left<hold-.5;
     const red=!urgentCar(c)&&signalLimit(b.x,b.y,b.u,b.v,c.v*(c.go??1))<left;
     if(!inside&&(conflict||red||!trafficExitFree(T,c,T.links.next(c.ln,c.dir,c.seed)))){
@@ -244,14 +244,23 @@ function planStreetTraffic(T){
     }
     if(left<hold+1.5){
       c.clearing=left+hold;c.crossing={x,y,z,radius:req.radius};
-      active.push(c.crossing);
-    }else if(urgentCar(c)||left<hold+5)active.push(req);
+      active.push(req);
+    }else if(!(c.blockedTime>2)&&(urgentCar(c)||left<hold+5))active.push(req);
   }
 }
 function moveStreetCar(c,dt){
   if(c.pending)return false;
   if(dt<=0)return true;
-  if(urgentCar(c))c.blockedTime=c.go*c.v<1?(c.blockedTime||0)+dt:0;
+  // Count low forward progress, including rejected moves. A short pulse of
+  // acceleration against a blocker must not restart the timeout.
+  c.blockedTime=c.go*c.v<1.6?(c.blockedTime||0)+dt:0;
+  // A pair of ordinary vehicles can wedge on short, intersecting links.
+  // Reuse the normal end-of-route reset only for traffic outside the view.
+  if(c.outside&&c.clearing>0&&c.blockedTime>8&&!urgentCar(c)&&c.origin){
+    advanceLane(c,true);
+    c.pending=true;c.shift=0;c.clearing=0;c.queueTime=0;c.blockedTime=0;c.wait=0;
+    return false;
+  }
   const oldS=c.s,oldShift=c.shift||0;
   const clear=driveCar(c,dt),travel=Math.abs(c.s-oldS);
   const target=oldShift+clamp(c.targetShift-oldShift,-dt*1.6,dt*1.6);
@@ -264,7 +273,7 @@ function moveStreetCar(c,dt){
     if(left<0){
       const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
       if(!q){
-        advanceLane(c);c.passToken=null;c.blockedTime=0;c.pending=true;c.shift=0;c.clearing=0;c.queueTime=0;
+        advanceLane(c);c.escape=0;c.blockedTime=0;c.pending=true;c.shift=0;c.clearing=0;c.queueTime=0;
         return false;
       }
       pose=streetCarPose({...c,...q,entry:c.exit||junctionCurve(c,q),exit:null,s:q.dir>0?-left:q.ln.len+left});
@@ -277,6 +286,7 @@ function moveStreetCar(c,dt){
   }
   if(Math.floor(b.x/12)*65536+Math.floor(b.y/12)!==c.spaceKey)reserveSpace(c,b);
   else c.box=b;
+  if(c.escape>0)c.escape=Math.max(.1,c.escape-travel);
   c.queueTime=c.gate<1?(c.queueTime||0)+dt:0;
   c.clearing=Math.max(0,(c.clearing||0)-travel);
   advanceLane(c);

@@ -17,13 +17,16 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    }
    const jams=[];let passes=0,longest=0,bumps=0,stuck=0,active=0,passed=0,yields=0;
    const urgent=T.cars.filter(urgentCar),metrics=urgent.map(c=>[c.fleet,0,0]);
+   // Advance road traffic without freezing a timetable vehicle in its path.
+   TBOX.clear();
    const start=performance.now();
-   for(let j=0;j<300;j++){
+   let frozen=0;
+   for(let j=0;j<1200;j++){
      state.t+=.1;step(.1);
-     urgent.forEach((c,i)=>{if(!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++}});
+     urgent.forEach((c,i)=>{if(!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++;c.slow=c.go*c.v<1?(c.slow||0)+1:0;frozen=Math.max(frozen,c.slow)}});
      for(const c of T.cars){
        if(c.pending)continue;
-       if(j===299)active++;
+       if(j===1199)active++;
        if(c.yielding&&Math.abs(c.shift)>.3)yields++;
        if(c.clearing>0&&c.go<.01){
          if(c.still===20&&jams.length<4){
@@ -44,7 +47,7 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
        }
      }
    }
-   const ms=(performance.now()-start)/300;
+   const ms=(performance.now()-start)/1200;
    TBOX.clear();T.signals=[];T.signalGrid=new Map();
    const lane=(x,y,a,b)=>({pts:[[x,y,0],[a,b,0]],len:Math.hypot(a-x,b-y),hw:4,cls:"primary",flow:{1:[]},junction:{1:true}});
    const west=lane(-100,0,0,0),east=lane(0,0,160,0),south=lane(0,-100,0,0),north=lane(0,0,0,160);
@@ -107,12 +110,30 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
      planStreetTraffic(T);moveStreetCar(ambulance,.1);
      if(rescuePass(ambulance,jam))fallback=true;
    }
-   const escaped=fallback&&ambulance.s>jam.s+8&&!ambulance.passToken;
-   return {jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
+   const escaped=fallback&&ambulance.s>jam.s+8&&!ambulance.escape;
+   // Jam starts beyond the receiving stop line, out of immediate bumper range.
+   west.flow[1]=[];east.flow[1]=[];
+   const fire=car(west,72,1),tail=car(east,9),head=car(east,16);
+   tail.go=head.go=0;T.cars=[fire,tail,head];
+   for(let j=0;j<110;j++){planStreetTraffic(T);moveStreetCar(fire,.1)}
+   const cleared=fire.ln===east&&fire.s>24;
+   // A stationary tram prevents passage, but must not hold signal priority.
+   west.flow[1]=[];east.flow[1]=[];
+   const waiting=car(west,68,0);
+   waiting.go=0;T.cars=[waiting];
+   const cross={cx:-6,cy:-14,ux:0,uy:1,width:8,angle:Math.PI/2,offset:0};
+   trafficSignals([{extra:{signals:[cross,{cx:-20,cy:0,ux:1,uy:0,width:8,angle:0,offset:36}]}}],T);
+   TBOX.set(obstacleKey(-26,-1.6),[[-26,-1.6,1,0,3,1.3]]);
+   for(let j=0;j<35;j++)step(.1);
+   const unlock=cross.rescuePhase===undefined&&waiting.s===68;
+   TBOX.clear();
+   for(let j=0;j<30;j++)step(.1);
+   const resumed=waiting.s>75;
+   return {unlock,resumed,frozen,cleared,jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
  });
  console.log(report,errors.slice(0,2));
  assert.deepEqual(errors,[]);
- assert(report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
+ assert(report.unlock&&report.resumed&&report.frozen<30&&report.cleared&&report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
  assert(report.bumps===0&&report.blocked&&report.released&&report.active>10&&report.passed>0);
  assert(report.rescue.every(r=>r.min>0&&r.side>.4&&r.passed&&r.stopped));
  }finally{await browser.close()}

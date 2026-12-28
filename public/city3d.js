@@ -1516,10 +1516,10 @@ function unshiftedCarPose(c){
   }
   return lanePose(c.ln,c.dir,c.lane,c.s);
 }
-function advanceLane(c){
+function advanceLane(c,recycle=false){
   const left=c.dir>0?c.ln.len-c.s:c.s;
-  if(left>=0)return;
-  const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+  if(left>=0&&!recycle)return;
+  const q=recycle?null:CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
   c.entry=q?(c.exit||junctionCurve(c,q)):null;c.exit=null;
   if(!q){
     // End of loaded network. Recycle from the original approach.
