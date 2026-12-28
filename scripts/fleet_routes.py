@@ -96,7 +96,11 @@ def paths(src,targets):
   while t!=src:r.append(t);t=prev[t]
   yield r[::-1]
 dest=[nearest(x,y) for _,x,y in zones];bases=[nearest(x,y) for _,_,_,x,y,_ in sites]
-hubs=set(dest+bases)
+# Emergency hospitals mapped in the same OSM extract.
+hospitals=[('Diakonissenkrankenhaus',12.319997,51.342647),('Universitätsklinikum Leipzig',12.388163,51.331019),
+ ('St. Elisabeth-Krankenhaus',12.378589,51.302661),('Klinikum St. Georg',12.378915,51.386344)]
+wards=[nearest(x,y) for _,x,y in hospitals]
+hubs=set(dest+bases+wards)
 routes={s:dict(zip(hubs,paths(s,hubs))) for s in hubs}
 units=[];used={};counts=[0]*5
 for idx,(kind,name,osm,x,y,n) in enumerate(sites):
@@ -110,8 +114,42 @@ for idx,(kind,name,osm,x,y,n) in enumerate(sites):
   if kind<2 and sum(edges[i][6] for i in route)>32000:
    t=min((j for j in range(len(dest)) if math.dist(edges[src][2],edges[dest[j]][2])>1600),key=lambda j:sum(edges[i][6] for i in routes[src][dest[j]]+routes[dest[j]][src]))
    dst=dest[t];route=[src]+routes[src][dst]+routes[dst][src][:-1]
+  arrival=route.index(dst)
+  hospital=''
+  if kind==0:
+   ward=min(wards,key=lambda w:sum(edges[i][6] for i in routes[dst][w]))
+   hospital=hospitals[wards.index(ward)][0]
+   route=route[:arrival+1]+routes[dst][ward]+routes[ward][src][:-1]
+  assert all(any(v==q for v,_ in adj[p]) for p,q in zip(route,route[1:]+route[:1]))
+  # Keep stops clear of intersections, bridges and high-speed links.
+  def safe(i):
+   e=edges[route[i]]
+   return e[6]>=26 and not e[8] and e[7]!='trunk'
+  def centre(i):
+   e=edges[route[i]]
+   return shapely.LineString(shapes[e[0]]).interpolate(.5,normalized=True).coords[0]
+  def nearby(node,lo,hi):
+   return min((i for i in range(lo,hi) if safe(i)),key=lambda i:math.dist(centre(i),edges[node][2]))
+  home=nearby(src,max(1,len(route)-35),len(route))
+  jobs=[]
+  if kind<2:
+   scene=nearby(dst,max(0,arrival-20),min(arrival+20,home))
+   jobs.append([scene,65 if kind==0 else 150])
+   if kind==0:
+    handover=nearby(ward,scene+1,home)
+    print('hospital',hospital,round(math.dist(centre(handover),edges[ward][2])))
+    jobs.append([handover,85])
+  else:
+   candidates=sorted((i for i in range(home) if safe(i)),key=lambda i:math.dist(centre(i),edges[dst][2])+(350 if edges[route[i]][7] in ('primary','secondary') else 0))
+   for i in candidates:
+    if all(math.dist(centre(i),centre(j))>70 for j,_ in jobs):
+     jobs.append([i,16 if kind==2 else 32+i%19])
+    if len(jobs)==(10 if kind==2 else 6):break
+   jobs.sort()
+   assert len(jobs)>=3
+  jobs.append([home,90 if kind<2 else 120])
   counts[kind]+=1
-  units.append([idx,t,counts[kind],[used.setdefault(r,len(used)) for r in route]])
+  units.append([idx,t,counts[kind],[used.setdefault(r,len(used)) for r in route],jobs,hospital])
 lines=[]
 for i in used:
  key,sign,(x,y),_,_,_,length,cls,_,_=edges[i]

@@ -1,6 +1,6 @@
 "use strict";
 // Ambient traffic and scheduled transit share the same local metre frame.
-const urgentCar=c=>c.fleet===0||c.fleet===1;
+const urgentCar=c=>!c.parked&&!c.returning&&(c.fleet===0||c.fleet===1);
 function streetBody(c){
   const f=FLEET[c.fleet];
   return {l:f?f.half+.11:[2.1,2.38,2.47][c.k],w:f?f.w+.06:[.92,.94,.98][c.k]};
@@ -44,13 +44,34 @@ function releaseRescue(T,e){
     e.blockedTime=0;
   }
 }
-function occupiedSpace(c,b){
+function spaceBlocker(c,b){
   const key=Math.floor(b.x/12)*65536+Math.floor(b.y/12);
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
     const list=ROAD_SPACE.get(key+65536*i+j);
-    if(list)for(const m of list)if(m!==c&&footprintsMeet(b,m.box)&&!rescuePass(c,m))return true;
+    if(list)for(const m of list)if(m!==c&&footprintsMeet(b,m.box)&&!rescuePass(c,m))return m;
   }
   return false;
+}
+function occupiedSpace(c,b){return !!spaceBlocker(c,b)}
+// A turn can be obstructed after entry (e.g. traffic streamed into a
+// neighbouring tile). Let one driver ease back rather than abandon the
+// crossing reservation or drive through the other vehicle.
+function yieldCorner(c,m){
+  if(!m||m.parked||m.pending||m.go*m.v>.3||c.blockedTime<1.6||m.blockedTime<1.6)return;
+  const a=c.box,b=m.box;
+  if(Math.abs(a.u*b.u+a.v*b.v)>.83||(!c.clearing&&!m.clearing))return;
+  if(c.back>0||m.back>0||c.giveTime>0||m.giveTime>0)return;
+  const candidates=[c,m].filter(q=>!q.unit&&!urgentCar(q)&&!q.parked);
+  const remaining=q=>q.dir>0?q.ln.len-q.s:q.s;
+  candidates.sort((x,y)=>remaining(y)-remaining(x));
+  for(const q of candidates){
+    const room=Math.min(3,(q.dir>0?q.s:q.ln.len-q.s)-.1);
+    if(room<.4)continue;
+    const pose=streetCarPose({...q,s:q.s-q.dir*.35});
+    if(occupiedSpace(q,vehicleBox(q,pose))||boxHit(pose[0],pose[1],q.body.l,q.body.w,true))continue;
+    q.back=room;q.giveTime=2;q.clearing=0;q.queueTime=0;
+    return;
+  }
 }
 function trafficExitFree(T,c,q){
   // Test the swept turn, including the rear of a truck, against waiting
@@ -197,10 +218,12 @@ function emergencyCorridor(T,e){
 }
 function planStreetTraffic(T){
   ROAD_SPACE.clear();
+  const now=Dispatch.clock();
   for(const s of T.signals||[])s.rescuePhase=undefined;
   const candidates=[],active=[],urgent=[];
   // Existing traffic takes precedence over a newly streamed or recycled car.
   for(const c of T.cars){
+    if(c.unit)Dispatch.service(c,now);
     c.body=streetBody(c);c.targetShift=0;c.yielding=false;c.gate=Infinity;
     if(c.pending)continue;
     const b=vehicleBox(c,streetCarPose(c));
@@ -214,9 +237,11 @@ function planStreetTraffic(T){
       if(occupiedSpace(c,b))continue;
       reserveSpace(c,b);c.pending=false;c.go=urgentCar(c)?1:0;
     }
+    if(c.stopGap<14)c.targetShift=Dispatch.pullOver(c,c.unit);
+    if(c.parked||c.back>0||c.giveTime>0)continue;
     if(urgentCar(c))urgent.push(c);
     if(c.clearing>0){
-      if(!(c.blockedTime>2))active.push({...c.crossing,responder:urgentCar(c)});
+      if(!(c.blockedTime>2)||c.crossing&&Math.hypot(c.box.x-c.crossing.x,c.box.y-c.crossing.y)<c.crossing.radius)active.push({...c.crossing,responder:urgentCar(c)});
       continue;
     }
     const left=c.dir>0?c.ln.len-c.s:c.s;
@@ -251,7 +276,17 @@ function planStreetTraffic(T){
 }
 function moveStreetCar(c,dt){
   if(c.pending)return false;
-  if(dt<=0)return true;
+  if(dt<=0||c.parked)return true;
+  if(c.back>0||c.giveTime>0){
+    c.go=0;
+    if(c.back>0){
+      const d=Math.min(dt*1.35,c.back),s=c.s-c.dir*d;
+      const p=streetCarPose({...c,s}),b=vehicleBox(c,p);
+      if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))c.back=0;
+      else{c.s=s;c.back-=d;reserveSpace(c,b)}
+    }else c.giveTime-=dt;
+    return true;
+  }
   // Count low forward progress, including rejected moves. A short pulse of
   // acceleration against a blocker must not restart the timeout.
   c.blockedTime=c.go*c.v<1.6?(c.blockedTime||0)+dt:0;
@@ -280,8 +315,10 @@ function moveStreetCar(c,dt){
       pose=streetCarPose({...c,...q,entry:c.exit||junctionCurve(c,q),exit:null,s:q.dir>0?-left:q.ln.len+left});
     }else pose=streetCarPose(c);
     b=vehicleBox(c,pose);
-    if(occupiedSpace(c,b)){
+    const blocker=spaceBlocker(c,b);
+    if(blocker){
       c.s=oldS;c.shift=oldShift;c.go=0;
+      yieldCorner(c,blocker);
       return clear;
     }
   }

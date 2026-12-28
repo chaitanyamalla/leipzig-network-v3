@@ -202,11 +202,10 @@
     try{localStorage.setItem("netz3.photos",JSON.stringify([...collected]))}catch{}
     $("phNote").textContent=tr("Postcard collected","Postkarte gesammelt")+" · "+collected.size+"/"+SIGHTS.length;
   };
-  function views(label,keys){
-    return '<h3>'+label+'</h3><div class="places3">'+keys.map(k=>btn(names[k][LANG==="de"?1:0]||names[k][0],()=>{
-      close();$("camera").value=k;$("camera").dispatchEvent(new Event("change"));
-    })).join("")+'</div>';
-  }
+  window.cityViews=Object.entries(names).map(([id,titles])=>({id,titles,go(){
+    close();$("camera").value=id;$("camera").dispatchEvent(new Event("change"));
+  }}));
+  window.addEventListener("citysearch",close);
   const groups={
     all:['All places','Alle Orte'],icon:['Landmarks','Wahrzeichen'],culture:['Museums & culture','Museen & Kultur'],
     palace:['Castles & estates','Schlösser & Gutshöfe'],faith:['Sacred buildings','Sakralbauten'],
@@ -235,16 +234,15 @@
   ARCH.ready.then(()=>{
     const p=link&&ARCH.places.find(a=>a[0]===link);
     if(p&&!view&&!window.__lnrResume)showPlace(p,false);
-    if(page===2&&$("openAtlas"))$("openAtlas").disabled=!ARCH.places.length;
+    if(page===2&&$("atlasList"))directory();
   });
   const clean=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replaceAll("ß","ss");
   function directory(){
-    const body=$("body3");
-    body.innerHTML='<div class="actions3">'+btn(tr("‹ Explore","‹ Entdecken"),render)+'</div><h3>'+tr("Leipzig landmarks","Leipziger Sehenswürdigkeiten")+'</h3>'+
-      '<label>'+tr("Name or address","Name oder Adresse")+'<input type="search" id="atlasQ" placeholder="Peterskirche, Gohlis …"></label>'+
-      '<label>'+tr("Category","Kategorie")+'<select id="atlasCat">'+Object.keys(groups).map(k=>'<option value="'+k+'">'+tr(...groups[k])+'</option>').join("")+'</select></label>'+
+    const body=$("sightBrowser");
+    body.innerHTML='<h3>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+'</h3>'+
+      '<input type="search" id="atlasQ" aria-label="'+tr("Find a sight","Sehenswürdigkeit suchen")+'" placeholder="Peterskirche, Zoo …">'+
+      '<select aria-label="'+tr("Category","Kategorie")+'" id="atlasCat">'+Object.keys(groups).map(k=>'<option value="'+k+'">'+tr(...groups[k])+'</option>').join("")+'</select>'+
       '<p id="atlasCount" aria-live="polite"></p><div id="atlasList"></div>';
-    pane.scrollTop=0;
     const q=$("atlasQ"),cat=$("atlasCat"),list=$("atlasList");
     const rank=p=>highlight.includes(p[0])?highlight.indexOf(p[0])-10:({custom:0,survey:1,study:2,location:3})[p[6]];
     const items=ARCH.places.slice().sort((a,b)=>rank(a)-rank(b)||a[1].localeCompare(b[1],"de"));
@@ -273,29 +271,29 @@
     if(!spotFleet(k))fleetData.then(()=>{if(!spotFleet(k))exToast(tr("Fleet data unavailable","Flottendaten nicht verfügbar"))});
   }
   function fleetDirectory(){
-    actions.length=0;
+    actions.length=1;
     const body=$("body3");
     body.innerHTML='<div class="actions3">'+btn(tr("‹ Explore","‹ Entdecken"),render)+'</div>'+
       '<h3>'+tr("City fleet","Stadtflotte")+' · '+Dispatch.units.length+'</h3><p>'+
       tr("Simulated trips from mapped bases. Pick a vehicle to follow it across Leipzig.","Simulierte Fahrten ab kartierten Standorten. Wähle ein Fahrzeug und folge ihm durch Leipzig.")+'</p>'+
+      '<div class="places3" id="fleetFinder">'+FLEET.map((f,k)=>btn(tr(...f.name),()=>findService(k))).join("")+'</div>'+
       FLEET.map((f,k)=>'<h3>'+tr(...f.name)+'</h3>'+Dispatch.units.filter(u=>u.k===k).map(u=>
-        btn('<strong>'+u.id+'</strong><span>'+esc(u.name)+'<br><small>↔ '+esc(u.zone)+'</small></span> ›',()=>{close();followUnit(u)},"station3 fleetRow")).join("")).join("");
+        btn('<strong>'+u.id+'</strong><span>'+esc(Dispatch.status(u))+'<br><small>'+esc(u.name)+'</small></span> ›',()=>{close();followUnit(u)},"station3 fleetRow")).join("")).join("");
     pane.scrollTop=0;
   }
-  window.addEventListener("fleetready",()=>{if(page===2&&$("fleetFinder"))render()});
+  function fleetLink(){
+    if(!$("allFleet")||!Dispatch.loaded)return;
+    $("allFleet").disabled=false;
+    $("allFleet").textContent=tr("City fleet","Stadtflotte")+" · "+Dispatch.units.length+" ›";
+  }
+  window.addEventListener("fleetready",fleetLink);
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
-      '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
-      '<h3>'+tr("Spot a vehicle","Fahrzeug finden")+'</h3><div class="places3" id="fleetFinder">'+
-      FLEET.map((f,k)=>btn(tr(...f.name),()=>findService(k))).join("")+'</div>'+
-      (Dispatch.loaded?'<button id="allFleet" '+bind(fleetDirectory)+'>'+tr("City fleet","Stadtflotte")+' · '+Dispatch.units.length+' ›</button>':'')+
-      views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
-      views("Weiße Elster & Karl-Heine-Kanal",["canal","elster","viaduct","bogen"])+
-      views("Völkerschlachtdenkmal",["monument","terrace"])+
-      views(tr("Station access · estimated","Zugänge · geschätzt"),["ramp","lift","walkway","messe"])+
-      views(tr("Streets","Straßen"),["ring","crossing","augustus","cycle"])+
-      '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Choose a sight, then take a photo nearby. Your collection stays on this device.","Wähle ein Ziel und fotografiere es vor Ort. Die Sammlung bleibt auf diesem Gerät.")+'</p>'+
-      SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("");
+      '<button id="allFleet" disabled '+bind(fleetDirectory)+'>'+tr("City fleet","Stadtflotte")+'</button>'+
+      '<details id="cards3"><summary>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</summary><p>'+tr("Take a photo near a sight to collect it.","Fotografiere eine Sehenswürdigkeit vor Ort, um sie zu sammeln.")+'</p>'+
+      SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("")+'</details>'+
+      '<section id="sightBrowser"></section>';
+    fleetLink();directory();
   }
   tabs.forEach((b,i)=>b.onclick=()=>open(i));
   pane.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(b)actions[+b.dataset.action]?.()});

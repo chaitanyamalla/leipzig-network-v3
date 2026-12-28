@@ -5,20 +5,21 @@ const Dispatch={
   lines:[],units:[],loaded:false,lastSync:-Infinity,
   init(data){
     this.lines=data.lines;
-    this.units=data.units.map(([base,zone,num,route],index)=>{
+    this.units=data.units.map(([base,zone,num,route,jobs,hospital],index)=>{
       const [k,name,osm,lon,lat]=data.sites[base];
+      const stops=new Map(jobs),last=jobs.at(-2)[0];
       const times=new Float64Array(route.length+1);
       for(let j=0;j<route.length;j++){
         const [,,,,metres,speed]=data.lines[route[j]];
-        const v=k<2?Math.min(18,speed*1.35):k===2?Math.min(6,speed):speed*.8;
-        times[j+1]=times[j]+metres/v+(k<2?.18:k===2?2.5:1.35);
+        const v=k<2&&j<=last?Math.min(18,speed*1.35):k===2?Math.min(6,speed):speed*.8;
+        times[j+1]=times[j]+(stops.get(j)||0)+metres/v+(k<2?.18:k===2?2.5:1.35);
       }
       const id=["RTW","FW","SR","DHL","AMZ"][k]+"-"+String(num).padStart(2,"0");
-      return {id,index,k,name,osm,lon,lat,zone:data.zones[zone],route,times,period:times[route.length],
+      return {jobs,hospital,stops,last,id,index,k,name,osm,lon,lat,zone:data.zones[zone],route,times,period:times[route.length],
         offset:times[route.length]*((num*.61803398875+k*.139)%1)};
     });
     try{
-      const saved=JSON.parse(sessionStorage.getItem("lnr-fleet")||"null");
+      const saved=JSON.parse(sessionStorage.getItem("lnr-fleet-jobs")||"null");
       if(saved&&Date.now()-saved.at<86400000)for(const u of this.units){
         const off=saved.offsets?.[u.id];if(Number.isFinite(off))u.offset=off;
       }
@@ -31,7 +32,7 @@ const Dispatch={
     if(!this.loaded)return;
     try{
       const offsets=Object.fromEntries(this.units.map(u=>[u.id,u.offset]));
-      sessionStorage.setItem("lnr-fleet",JSON.stringify({at:Date.now(),offsets}));
+      sessionStorage.setItem("lnr-fleet-jobs",JSON.stringify({at:Date.now(),offsets}));
     }catch{}
   },
   clock(){
@@ -46,7 +47,50 @@ const Dispatch={
       const mid=(lo+hi)>>1;
       if(u.times[mid]<=time)lo=mid;else hi=mid;
     }
-    return {i:lo,f:(time-u.times[lo])/(u.times[lo+1]-u.times[lo])};
+    const dwell=u.stops.get(lo)||0,travel=u.times[lo+1]-u.times[lo]-dwell;
+    const elapsed=time-u.times[lo],since=elapsed-travel/2;
+    const left=since>=0&&since<dwell?dwell-since:0;
+    return {i:lo,left,f:left?.5:(elapsed-(since>=dwell?dwell:0))/travel};
+  },
+  status(u){
+    const {i,f,left}=this.sample(u),de=LANG==="de";
+    const j=u.jobs.findIndex(([leg])=>leg>i||leg===i&&f<=.5);
+    const total=u.jobs.length-1;
+    let label;
+    if(j<0||j===total){
+      label=left?(de?"Am Standort":"At base"):(de?"Rückfahrt":"Returning to base");
+    }else if(!u.k&&j===1){
+      label=(left?(de?"Übergabe":"Patient handover"):(de?"Transport":"Transporting patient"))+" · "+u.hospital;
+    }else if(u.k<2){
+      label=(left?(u.k?(de?"Brandbekämpfung":"Fighting fire"):(de?"Patientenaufnahme":"Picking up patient")):
+        (de?"Einsatzfahrt":"Responding"))+" · "+u.zone;
+    }else{
+      const task=u.k===2?(de?"Tonnen leeren":"Collecting waste"):(de?"Paketzustellung":"Delivering parcels");
+      label=(left?task:(de?"Nächster Halt":"Next stop"))+" "+(j+1)+"/"+total+" · "+u.zone;
+    }
+    return label+(left?" · "+Math.ceil(left)+" s":"");
+  },
+  // Local traffic can delay arrival. Once parked, let the replay clock
+  // advance through the dwell without overwriting it with lane distance.
+  pullOver(c,u){
+    return Math.max(0,Math.min(1.7,c.ln.hw-c.lane-FLEET[u.k].w-.15));
+  },
+  service(c,now){
+    const u=c.unit,i=c.leg,dwell=u.stops.get(i);
+    c.parked=false;c.stopGap=Infinity;
+    c.returning=i>u.last;
+    if(!dwell)return;
+    const gap=(c.ln.len*.5-c.s)*c.dir;
+    if(gap<-.001||c.doneLeg===i)return;
+    c.stopGap=Math.max(0,gap);
+    if(gap<.001){
+      const sample=this.sample(u,now);
+      if(sample.i===i&&!sample.left&&sample.f>=.5){
+        c.doneLeg=i;c.stopGap=Infinity;c.returning=i>=u.last;
+      }else{
+        c.parked=true;c.go=0;c.escape=0;
+      }
+    }
   },
   location(u,t=this.clock()){
     const {i,f}=this.sample(u,t);
@@ -82,7 +126,10 @@ const Dispatch={
   record(c,t){
     const {unit:u,leg:i}=c;
     const f=Math.min(1,Math.max(0,c.dir>0?c.s/c.ln.len:1-c.s/c.ln.len));
-    const at=u.times[i]+f*(u.times[i+1]-u.times[i]);
+    if(c.parked)return;
+    const dwell=u.stops.get(i)||0;
+    const passed=f>.500001||c.doneLeg===i;
+    const at=u.times[i]+f*(u.times[i+1]-u.times[i]-dwell)+(passed?dwell:0);
     // Carry local delays into the off-camera schedule without retaining
     // the local lane graph. A scrub selects a new time on the same loop.
     u.offset=at-t%u.period;
@@ -108,7 +155,7 @@ const Dispatch={
     for(const u of this.units){
       const old=u.local;
       u.local=null;
-      const {i,f}=this.sample(u,now),q=this.lane(u,i);
+      const {i,f,left}=this.sample(u,now),q=this.lane(u,i);
       if(!q)continue;
       const line=this.lines[u.route[i]];
       if(fleetWatch?.id!==u.id&&Math.hypot(line[2]*C_KX-cx,line[3]*C_KY-cy)>radius+line[4])continue;
@@ -117,7 +164,7 @@ const Dispatch={
       else{
         const s=(q.dir>0?f:1-f)*q.ln.len;
         c={...q,s,unit:u,watchId:u.id,fleet:u.k,seed:900000+u.index,extra:FLEET[u.k].half-2.2,
-          pending:false,go:old?.go??1,shift:jump?0:old?.shift||0};
+          pending:false,go:left?0:old?.go??1,shift:left?this.pullOver(q,u):jump?0:old?.shift||0};
         const prev=this.lane(u,(i+u.route.length-1)%u.route.length);
         if(prev)c.entry=junctionCurve(prev,{...q,dot:this.next({...prev,unit:u})?.dot??1});
       }

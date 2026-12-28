@@ -24,7 +24,7 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    for(let j=0;j<1200;j++){
      state.t+=.1;Dispatch.sync(T);step(.1);
      for(const c of T.cars)if(c.unit&&!c.pending&&!c.retired)Dispatch.record(c,Dispatch.clock());
-     urgent.forEach((u,i)=>{const c=u.local;if(c&&!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++;c.slow=c.go*c.v<1?(c.slow||0)+1:0;frozen=Math.max(frozen,c.slow)}});
+     urgent.forEach((u,i)=>{const c=u.local;if(c&&!c.pending&&urgentCar(c)){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++;c.slow=c.go*c.v<1?(c.slow||0)+1:0;frozen=Math.max(frozen,c.slow)}else if(c)c.slow=0});
      for(const c of T.cars){
        if(c.pending)continue;
        if(j===1199)active++;
@@ -66,6 +66,26 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    T.cars=[a,b];
    for(let i=0;i<50;i++)step(.1);
    const released=a.ln===east;
+   // Two overlapping turn reservations on a streamed, unsignalled junction.
+   for(const ln of [west,south,east,north])ln.flow[1]=[];
+   // An oblique side street merges into the through road.
+   south.pts=[[60,-80,0],[0,0,0]];north.pts=[[0,0,0],[-180,240,0]];
+   east.pts[1][0]=300;east.len=north.len=300;
+   const lead=car(west,99),sideCar=car(south,94.5);
+   const lineup=[car(west,90),car(west,82),car(west,74),car(west,66)];
+   T.cars=[lead,sideCar,...lineup];
+   for(const c of [lead,sideCar]){
+     c.go=0;c.clearing=12;c.crossing={x:0,y:0,z:0,radius:5};
+   }
+   let backed=false;
+   for(let j=0;j<275;j++){
+     step(.1);
+     if(T.cars.some(c=>c.back>0))backed=true;
+     for(let i=0;i<T.cars.length;i++)for(let m=0;m<i;m++)
+       if(footprintsMeet(T.cars[i].box,T.cars[m].box))bumps++;
+   }
+   const drained=lead.ln===east&&sideCar.ln===north&&lineup.every(c=>c.ln===east);
+   const positions=T.cars.map(c=>[c.s,c.go,c.clearing,c.blockedTime]);
    const rescue=[];
    for(const kind of [0,1]){
      east.flow[1].length=0;west.flow[1].length=0;
@@ -130,11 +150,11 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    TBOX.clear();
    for(let j=0;j<30;j++)step(.1);
    const resumed=waiting.s>75;
-   return {unlock,resumed,frozen,cleared,jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
+   return {backed,drained,positions,unlock,resumed,frozen,cleared,jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
  });
  console.log(report,errors.slice(0,2));
  assert.deepEqual(errors,[]);
- assert(report.unlock&&report.resumed&&report.frozen<30&&report.cleared&&report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
+ assert(report.backed&&report.drained&&report.unlock&&report.resumed&&report.frozen<30&&report.cleared&&report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
  assert(report.bumps===0&&report.blocked&&report.released&&report.active>10&&report.passed>0);
  assert(report.rescue.every(r=>r.min>0&&r.side>.4&&r.passed&&r.stopped));
  }finally{await browser.close()}

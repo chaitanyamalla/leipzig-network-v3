@@ -13,6 +13,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.evaluate(()=>{stopLive();state.playing=false;state.light="day";atmDirty=true;repaint()});
  for(let k=0;k<5;k++){
    await p.locator('#tabs3 button').nth(2).click();
+   await p.locator("#allFleet").click();
    await p.locator('#fleetFinder button').nth(k).click();
    await p.waitForFunction(k=>fleetWatch?.k===k&&fleetWatch.unit.local&&!map.isMoving()&&cityStreetsLayer.fleet[k].mesh.count>0,k,{timeout:15000}).catch(async e=>{
      console.log(await p.evaluate(()=>{const u=fleetWatch?.unit;return [u?.id,u?.local?.pending,u&&Dispatch.location(u),map.getCenter(),u&&Dispatch.lines[u.route[Dispatch.sample(u).i]][0],Dispatch.lanes.size]}),errors.slice(0,3));throw e});await p.waitForTimeout(600);

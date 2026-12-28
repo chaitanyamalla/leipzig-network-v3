@@ -4,7 +4,7 @@
 const FLEET=[
   {name:["Ambulance","Rettungswagen"],half:3.26,w:1.10,h:2.86,paint:"#f6f7ed",ink:"#eb3023",text:"RETTUNGSDIENST"},
   {name:["Fire engine","Feuerwehr"],half:3.98,w:1.21,h:3.05,paint:"#df241d",ink:"#fffceb",text:"FEUERWEHR"},
-  {name:["Bin lorry","Müllauto"],half:4.28,w:1.21,h:3.23,paint:"#ff7018",ink:"#ffffff",text:"STADTREINIGUNG"},
+  {name:["Garbage truck","Müllauto"],half:4.28,w:1.21,h:3.23,paint:"#ff7018",ink:"#ffffff",text:"STADTREINIGUNG"},
   {name:["DHL","DHL"],half:3.25,w:1.03,h:2.66,paint:"#ffcf00",ink:"#d40511",text:"DHL"},
   {name:["Amazon","Amazon"],half:3.10,w:1.02,h:2.58,paint:"#354860",ink:"#ffffff",text:"amazon"}
 ];
@@ -148,7 +148,7 @@ function drawFleet(layer,c,x,y,a,z,put){
   if(mesh.count>=32)return;
   put(mesh,mesh.count++,x,y,a,z);
   fleetHits.push({car:c,mesh,index:mesh.count-1});
-  if(k>2)return;
+  if(k>2||k<2&&c.returning)return;
   const truck=k!==0,d=f.half-(truck?.49:1.12),h=truck?3.04:2.53;
   const phase=(layer.beaconTime+c.seed%19*.07)%1.3;
   const s=phase<.65?1:-1;
@@ -223,7 +223,7 @@ function fleetCentre(g,x,y){
 }
 const fleetBar=document.createElement("section");
 fleetBar.id="fleetBar";fleetBar.hidden=true;
-fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><button id="fleetBase" type="button"></button><nav></nav>';
+fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><div id="fleetTask"></div><button id="fleetBase" type="button"></button><nav></nav>';
 document.body.append(fleetBar);
 const fleetViews=[["Orbit","Frei"],["Chase","Hinten"],["Side","Seite"],["Above","Oben"]];
 const fleetButtons=fleetViews.map((names,i)=>{
@@ -237,6 +237,7 @@ function fleetLabels(){
   const de=LANG==="de"?1:0;
   fleetBar.querySelector("b").textContent=FLEET[fleetWatch.k].name[de];
   const unit=fleetWatch.unit;
+  $("fleetTask").textContent=Dispatch.status(unit);
   $("fleetBase").textContent=unit.id+" · "+unit.name+" ↔ "+unit.zone+"  ↗";
   $("fleetBase").title=de?"Standort anzeigen":"Show base";
   $("fleetStop").textContent=de?"Beenden ×":"Stop following ×";
@@ -313,6 +314,12 @@ function spotFleet(k){
   followUnit(unit);return true;
 }
 function trackFleet(dt){
+  const second=Math.floor(state.t);
+  if(fleetWatch.second!==second){
+    fleetWatch.second=second;
+    const status=Dispatch.status(fleetWatch.unit);
+    if($("fleetTask").textContent!==status)$("fleetTask").textContent=status;
+  }
   const w=fleetWatch;
   if(state.follow||EX.on){stopFleet();return}
   if(map.isMoving())return;

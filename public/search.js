@@ -1,5 +1,5 @@
 /* Search: type a stop or an address, the map moves there.
-   Stops come from the timetable; addresses from Photon (OpenStreetMap geocoder by komoot), limited to Leipzig.
+   Stops come from the timetable; local OSM streets and house numbers with fallback to Photon (OpenStreetMap geocoder by komoot), limited to Leipzig.
    Uses globals of the main page: map, maplibregl, state, stopIndex, showStop, LANG. */
 "use strict";
 (function(){
@@ -46,10 +46,10 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
   const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss")
                      .replace(/str\.?(\s|$)/g, "strasse$1").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   function open(){
-    input.placeholder = T("Address, stop or sight", "Adresse, Haltestelle, Sehenswürdigkeit");
-    panel.style.display = "block"; input.value = ""; render(sightsFor(""), ""); setTimeout(() => input.focus(), 30);
+    input.placeholder = T("Street + number, bridge, stop…", "Straße + Nr., Brücke, Haltestelle…");
+    panel.style.display = "block"; input.value = ""; window.dispatchEvent(new Event("citysearch"));++seq;load("index");welcome(); setTimeout(() => input.focus(), 30);
   }
-  function close(){ panel.style.display = "none"; input.blur(); }
+  function close(){ ++seq;clearTimeout(timer); panel.style.display = "none"; input.blur(); }
   btn.onclick = open;
   panel.querySelector("#searchClose").onclick = close;
   document.addEventListener("keydown", e => {
@@ -117,23 +117,83 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
       list.appendChild(li);
     });
   }
-  input.addEventListener("input", () => {
-    const q = input.value.trim(), my = ++seq;
+  const files=new Map();
+  function load(name){
+    if(!files.has(name))files.set(name,fetch("search/"+name+".json").then(r=>{
+      if(!r.ok)throw Error(r.status);
+      return r.json();
+    }).catch(()=>{files.delete(name);return null}));
+    return files.get(name);
+  }
+  const compact=s=>norm(s).replaceAll(" ","");
+  const groups={
+    road:["Street","Straße","street streets road strassen"],
+    bridge:["Bridge","Brücke","bridge bridges brucken"],
+    water:["Waterway","Gewässer","water river fluss"]
+  };
+  function viewpoints(q){
+    return (window.cityViews||[]).filter(v=>v.titles.some(t=>compact(t).includes(q)))
+      .map(v=>({ic:"◎",t1:v.titles[de()?1:0]||v.titles[0],t2:T("3D view","3D-Ansicht"),go:v.go}));
+  }
+  async function localPlaces(q){
+    const text=q.replace(/^Leipzig[, ]+/i,"").replace(/\b(?:0\d{4}\s*)?Leipzig\s*$/i,"").trim().replace(/,$/,"").trim();
+    const key=compact(text),rows=await load("index");
+    if(!key||!rows)return [];
+    const house=text.match(/^(.+?)[,\s]*(\d+\s*[a-z]?(?:[-/]\d+[a-z]?)?)$/i);
+    if(house){
+      const street=compact(house[1]),number=house[2].replace(/\s/g,"").toLowerCase();
+      const exact=rows.find(([n,k,,,bucket])=>k==="road"&&bucket!=null&&compact(n)===street);
+      if(exact){
+        const addresses=(await load(exact[4]))?.[exact[0]];
+        if(addresses)return Object.entries(addresses).filter(([n])=>n.replace(/\s/g,"").toLowerCase()===number)
+          .map(([n,[lon,lat]])=>({ic:"⌂",t1:exact[0]+" "+n,t2:"Leipzig",house:true,lon,lat}));
+      }
+    }
+    const views=viewpoints(key),found=[];
+    const categoryNames=Object.fromEntries(Object.entries(groups).map(([k,t])=>[k,[...t[2].split(" "),compact(t[1])]]));
+    for(const row of rows){
+      const [name,kind,lon,lat]=row;
+      const n=row[5]??=compact(name),titles=groups[kind];
+      const category=categoryNames[kind].includes(key)||
+        (kind==="water"&&["canal","canals","kanale"].includes(key)&&n.includes("kanal"));
+      if(!n.includes(key)&&!category)continue;
+      found.push({ic:kind==="water"?"≈":kind==="bridge"?"∩":"↗",t1:name,t2:T(...titles)+" · Leipzig",lon,lat,
+        score:n===key?0:n.startsWith(key)?1:2});
+    }
+    found.sort((a,b)=>a.score-b.score);
+    return views.concat(found);
+  }
+  function showPage(rows,start=0){
+    const page=rows.slice(start,start+40);
+    const step=(title,i)=>({ic:"↕",t1:title,t2:rows.length+" "+T("results","Ergebnisse"),browse:true,go:()=>showPage(rows,i)});
+    if(start>0)page.unshift(step(T("Previous","Zurück"),start-40));
+    if(start+40<rows.length)page.push(step(T("Show more","Mehr anzeigen"),start+40));
+    render(page,"");list.scrollTop=0;
+  }
+  function welcome(){
+    render(["bridge","road","water"].map((kind,i)=>{
+      const name=[T("Bridges","Brücken"),T("Streets","Straßen"),T("Canals","Kanäle")][i];
+      return {ic:["∩","↗","≈"][i],t1:name,t2:T("Browse by name","Nach Namen suchen"),go(){
+        input.value=name;input.dispatchEvent(new Event("input"));input.focus();input.select();
+      },browse:true};
+    }).concat(viewpoints("")),"");
+  }
+  input.addEventListener("input",async()=>{
+    const q=input.value.trim(),my=++seq;
     clearTimeout(timer);
-    if (q.length < 2){ render(sightsFor(""), ""); return; }
-    const stops = sightsFor(q).concat(stopsFor(q));
-    render(stops, T("Searching…", "Suche…"));
-    timer = setTimeout(async () => {
-      const places = await placesFor(q, my);
-      if (places === null || my !== seq) return;
-      const names = new Set(stops.map(s => s.t1)), seenP = new Set();
-      const all = stops.concat(places.filter(p => {                 // one entry per name (stops first)
-        if (names.has(p.t1) && !p.house) return false;
-        const k = p.t1 + (p.house ? "|" + p.t2 : "");
-        if (seenP.has(k)) return false; seenP.add(k); return true;
-      }));
-      render(all, T("Nothing found in Leipzig", "Nichts in Leipzig gefunden"));
-    }, 280);
+    if(q.length<2){welcome();return}
+    const stops=sightsFor(q).concat(stopsFor(q));
+    render(stops,T("Searching…","Suche…"));
+    const local=await localPlaces(q);
+    if(my!==seq)return;
+    const all=local.concat(stops);
+    if(all.length)showPage(all);
+    if(local.length)return;
+    timer=setTimeout(async()=>{
+      const places=await placesFor(q,my);
+      if(my!==seq||!places)return;
+      render(all.concat(places.filter(p=>!all.some(s=>s.t1===p.t1))),T("Nothing found in Leipzig","Nichts in Leipzig gefunden"));
+    },300);
   });
   input.addEventListener("keydown", e => {
     if (!items.length) return;
@@ -141,12 +201,15 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
       e.preventDefault();
       active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       [...list.children].forEach((li, i) => li.classList.toggle("on", i === active));
+      list.children[active]?.scrollIntoView({block:"nearest"});
     } else if (e.key === "Enter" && active >= 0){ e.preventDefault(); go(items[active]); }
   });
   function go(it){
-    close();
+    if(it.browse){it.go();return}
+    close();deselect();
     if (typeof state !== "undefined"){ state.follow = false; }
     if (marker){ marker.remove(); marker = null; }
+    if(it.go){it.go();return}
     if (it.kind === "sight"){ map.flyTo({center:[it.lon, it.lat], zoom:17, pitch:60, bearing:it.sight.look, speed:1.4}); return; }
     if (it.kind === "stop"){
       map.flyTo({center:[it.lon, it.lat], zoom:Math.max(map.getZoom(), 16.5), speed:1.4});

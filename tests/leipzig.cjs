@@ -32,7 +32,6 @@ const url=process.env.URL||'http://127.0.0.1:4183/';
    };
    await shot('palace');
    await page.locator('#tabs3 button').nth(2).click();
-   await page.locator('#openAtlas').click();
    await page.fill('#atlasQ','Peterskirche');
    await page.locator('.atlasPlace').first().click();
    await page.waitForFunction(()=>!map.isMoving()&&distM(map.getCenter().toArray(),[12.375884,51.330631])<2);

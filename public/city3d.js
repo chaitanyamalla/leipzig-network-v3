@@ -1525,9 +1525,9 @@ function advanceLane(c,recycle=false){
   if(!q){
     // End of loaded network. Recycle from the original approach.
     Object.assign(c,c.origin);
-    c.s=c.dir>0?0:c.ln.len;
+    c.s=c.dir>0?8:c.ln.len-8;
   }else{
-    Object.assign(c,q);
+    Object.assign(c,q);c.doneLeg=null;
     c.s=c.dir>0?-left:c.ln.len+left;
   }
   const i=c.mates.indexOf(c);
@@ -1568,7 +1568,7 @@ function refreshTraffic(G){
         continue;
       }
       if(!T.links.longEnough(ln,dir,Math.abs(seed)+i))continue;
-      cars.push({pending:true,origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
+      cars.push({pending:true,origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:8+hash2(seed, i, 3)*(ln.len-16), dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
                  lane, col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk || ln.path){
@@ -1699,8 +1699,24 @@ function driveCar(c, dt){                                 // returns false while
   // Speed-dependent spacing, with a hard minimum even on slow frames.
   const speed=c.v*(c.go??1),remaining=c.dir>0?c.ln.len-c.s:c.s;
   let limit=c.gate;
+  if(c.stopGap<Infinity){
+    limit=Math.min(limit,c.stopGap);
+    want=Math.min(want,Math.sqrt(5*c.stopGap)/c.v);
+  }
   function follow(m,gap){
     if(m===c||m.pending||gap<=0||gap>40||rescuePass(c,m))return;
+    if(m.parked&&m.box&&gap<24){
+      const offset=Math.abs((m.box.x-x)*uy-(m.box.y-y)*ux);
+      const width=c.body.w+m.body.w+.35;
+      if(offset>width)return;
+      // Pass a curbside stop only with enough paved width. Collision
+      // checks below still protect oncoming traffic and merging cars.
+      const shift=width-(m.shift||0);
+      if(!c.yielding&&shift>0&&shift<c.lane+c.ln.hw-c.body.w-.25){
+        c.passing=m;c.passShift=shift;c.targetShift=-shift;
+        want=Math.min(want,4/c.v);
+      }
+    }
     if(emergency&&(m.yielding||c.onTramLane)&&m.box){
       const offset=Math.abs((m.box.x-x)*uy-(m.box.y-y)*ux);
       if(offset>c.body.w+m.body.w+.16)return;
@@ -1710,6 +1726,10 @@ function driveCar(c, dt){                                 // returns false while
     want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/(1.1*c.v));
   }
   for(const m of c.mates)follow(m,(m.s-c.s)*c.dir);
+  if(c.passing&&c.passing.parked&&c.passing.ln===c.ln&&(c.passing.s-c.s)*c.dir> -10){
+    c.targetShift=-c.passShift;
+    want=Math.min(want,4/c.v);
+  }else c.passing=null;
   if(remaining<40){
     const q=nextStreet(c);
     if(q){
