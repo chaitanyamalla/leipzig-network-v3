@@ -147,12 +147,34 @@ function assignFleet(cars){
   const count=FLEET.map(()=>0);
   for(const c of cars)if(c.fleet!=null)count[c.fleet]++;
   const pool=cars.filter(c=>c.fleet==null&&c.ln.cls!=="motorway"&&c.ln.cls!=="service"&&c.ln.hw>=2.55);
+  // Prefer wide continuous response routes. Avoid dispatching a large
+  // vehicle directly into a short cul-de-sac, tight turn or service lane.
+  function responseScore(c){
+    let {ln,dir}=c,score=0,dist=dir>0?ln.len-c.s:c.s;
+    const visited=new Set();
+    for(let i=0;i<12&&ln&&!visited.has(ln);i++){
+      visited.add(ln);
+      if(ln.cls==="service"||ln.hw<2.6)break;
+      score+=Math.min(dist,180)*(ln.hw>=3.65?1:.45);
+      if(score>=420)break;
+      const q=CITYLOOK.traffic.links.next(ln,dir,c.seed);
+      if(!q||q.dot<.45)break;
+      ln=q.ln;dir=q.dir;dist=ln.len;
+    }
+    return score;
+  }
   // Keep the original identity through chunk rebuilds. Fill scarce roles first.
   for(const k of [0,1,2,3,4]){
     const target=Math.max(1,Math.floor(cars.length/(k>=3?61:k===0?135:190)));
     while(count[k]<target){
-      const idx=pool.findIndex(c=>c.ln.hw>=(k===1||k===2?3.05:2.55)&&
-        !cars.some(m=>m.fleet!=null&&m.ln===c.ln));
+      let idx=-1,best=-Infinity;
+      for(let j=0;j<pool.length;j++){
+        const c=pool[j];
+        if(c.ln.hw<(k===1||k===2?3.05:2.55)||cars.some(m=>m.fleet!=null&&m.ln===c.ln))continue;
+        const score=k<2?responseScore(c)-j*1.35:0;
+        if(score>best){idx=j;best=score}
+        if(k>=2||best>390||j>=40)break;
+      }
       if(idx<0)break;
       const [c]=pool.splice(idx,1);
       c.fleet=k;c.extra=FLEET[k].half-2.2;
@@ -218,7 +240,7 @@ function spotFleet(k){
   const T=CITYLOOK.traffic;
   if(!T.G||map.getZoom()<15.5)return false;
   let best=Infinity,car,pose;
-  for(const c of T.cars)if(c.fleet===k){
+  for(const c of T.cars)if(!c.pending&&c.fleet===k){
     const p=streetCarPose(c),d=Math.hypot(p[0]-T.cx,p[1]-T.cy);
     if(d<best){best=d;car=c;pose=p}
   }

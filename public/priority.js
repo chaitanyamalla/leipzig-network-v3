@@ -1,0 +1,284 @@
+"use strict";
+// Ambient traffic and scheduled transit share the same local metre frame.
+const urgentCar=c=>c.fleet===0||c.fleet===1;
+function streetBody(c){
+  const f=FLEET[c.fleet];
+  return {l:f?f.half+.11:[2.1,2.38,2.47][c.k],w:f?f.w+.06:[.92,.94,.98][c.k]};
+}
+function vehicleBox(c,p){
+  return {x:p[0],y:p[1],z:p[3],u:Math.cos(p[2]),v:Math.sin(p[2]),l:c.body.l,w:c.body.w};
+}
+// Separating axes of two oriented vehicle footprints. Different road levels
+// do not interfere. An extra margin keeps bumpers visibly apart.
+function footprintsMeet(a,b){
+  const x=b.x-a.x,y=b.y-a.y;
+  if(Math.abs(x)>10||Math.abs(y)>10||Math.abs(a.z-b.z)>1.65)return false;
+  const cos=Math.abs(a.u*b.u+a.v*b.v),sin=Math.abs(a.u*b.v-a.v*b.u);
+  return Math.abs(x*a.u+y*a.v)<a.l+cos*b.l+sin*b.w+.24&&
+    Math.abs(y*a.u-x*a.v)<a.w+sin*b.l+cos*b.w+.09&&
+    Math.abs(x*b.u+y*b.v)<b.l+cos*a.l+sin*a.w+.24&&
+    Math.abs(y*b.u-x*b.v)<b.w+sin*a.l+cos*a.w+.09;
+}
+const ROAD_SPACE=new Map();
+function reserveSpace(c,b){
+  const key=Math.floor(b.x/12)*65536+Math.floor(b.y/12);
+  if(!ROAD_SPACE.has(key))ROAD_SPACE.set(key,[]);
+  ROAD_SPACE.get(key).push(c);
+  c.spaceKey=key;c.box=b;
+}
+// Last resort for an immobile queue on a road with no usable shoulder.
+// Exempt just the blocking pair, never transit or another responding unit.
+function rescuePass(a,b){
+  return (a.passToken&&a.passToken===b.vehicleToken)||(b.passToken&&b.passToken===a.vehicleToken);
+}
+function releaseRescue(T,e){
+  if(e.passToken){
+    const m=T.cars.find(c=>c.vehicleToken===e.passToken);
+    if(!m||m.pending||Math.hypot(m.box.x-e.box.x,m.box.y-e.box.y)>16||
+       (!footprintsMeet(e.box,m.box)&&((m.box.x-e.box.x)*e.box.u+(m.box.y-e.box.y)*e.box.v<0||m.go*m.v>5))){
+      e.passToken=null;e.blockedTime=0;
+    }
+  }
+  if(e.passToken||!(e.blockedTime>1.2))return;
+  let closest=14;
+  for(const m of T.cars){
+    if(m.pending||urgentCar(m)||m.go*m.v>2.5||Math.abs(m.box.z-e.box.z)>1.5)continue;
+    const dx=m.box.x-e.box.x,dy=m.box.y-e.box.y;
+    const d=dx*e.box.u+dy*e.box.v;
+    if(d<=0||d>=closest||Math.abs(dx*e.box.v-dy*e.box.u)>m.body.w+e.body.w+.12)continue;
+    closest=d;e.passToken=m.vehicleToken;
+  }
+}
+function occupiedSpace(c,b){
+  const key=Math.floor(b.x/12)*65536+Math.floor(b.y/12);
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    const list=ROAD_SPACE.get(key+65536*i+j);
+    if(list)for(const m of list)if(m!==c&&footprintsMeet(b,m.box)&&!rescuePass(c,m))return true;
+  }
+  return false;
+}
+function trafficExitFree(T,c,q){
+  // Test the swept turn, including the rear of a truck, against waiting
+  // vehicles from other approaches before committing to the crossing.
+  const left=c.dir>0?c.ln.len-c.s:c.s;
+  if(left<17&&q){
+    const curve=junctionCurve(c,q);
+    for(let i=0;i<=6;i++){
+      const b=vehicleBox(c,curvePose(curve,i/6));
+      if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))return false;
+    }
+  }
+  // Look beyond short centreline fragments for enough room for the entire
+  // vehicle, even when the next junction is just a few metres away.
+  let distance=0;
+  const needed=8+2*c.body.l;
+  for(let i=0;q&&i<6&&distance<needed;i++){
+    for(const m of q.ln.flow[q.dir]){
+      if(m===c||m.pending||rescuePass(c,m))continue;
+      const gap=distance+(q.dir>0?m.s:q.ln.len-m.s)-m.body.l;
+      if(gap<needed&&(!urgentCar(c)||(!c.onTramLane&&(!m.yielding||q.ln.hw<3.6))))return false;
+    }
+    const p=lanePose(q.ln,q.dir,q.lane,q.dir>0?0:q.ln.len);
+    const ux=Math.cos(p[2]),uy=Math.sin(p[2]);
+    if(!urgentCar(c)&&distance+signalLimit(p[0],p[1],ux,uy,0)<needed-3)return false;
+    for(let d=2;d<Math.min(q.ln.len,needed-distance);d+=3)
+      if(boxHit(p[0]+ux*d,p[1]+uy*d,1.6,c.body.w,true))return false;
+    distance+=q.ln.len;
+    if(distance<needed)q=T.links.next(q.ln,q.dir,c.seed);
+  }
+  return true;
+}
+// Look for embedded tram rails only. Test the actual surveyed roadway
+// polygons between lane and track, rejecting medians and raised sections.
+const roadMasks=new WeakMap();
+function pavedAt(x,y){
+  const i=Math.floor(x/300),j=Math.floor(y/300);
+  const tile=STREETS.polys.get(i+","+j);
+  if(!tile?.r)return false;
+  let surfaces=roadMasks.get(tile);
+  if(!surfaces){
+    surfaces=[];
+    for(const [kind,polys] of tile.r){
+      if(kind!=="a"&&kind!=="s")continue;
+      for(const rings of polys)surfaces.push(rings.map(q=>{
+        const pts=[];let a=0,b=0;
+        for(let n=0;n<q.length;n+=2){
+          a+=q[n];b+=q[n+1];pts.push([a/20,b/20]);
+        }
+        return pts;
+      }));
+    }
+    roadMasks.set(tile,surfaces);
+  }
+  x-=i*300;y-=j*300;
+  return surfaces.some(r=>pointInRing(x,y,r[0])&&!r.some((hole,k)=>k&&pointInRing(x,y,hole)));
+}
+function tramPass(T,c){
+  if(c.ln.bridge||!c.ln.r?.done||c.clearing>0)return null;
+  const [x,y,a,z]=unshiftedCarPose(c),u=Math.cos(a),v=Math.sin(a);
+  if(Math.abs(z)>.2)return null;
+  const [X,Y]=localKX(T.G,x,y);
+  const candidates=[];
+  // Positive offsets are left of the current lane, in driving direction.
+  for(const s of CITYLOOK.s.seg?.get(Math.floor(X/SEG_CELL)+","+Math.floor(Y/SEG_CELL))||[]){
+    if(s.r.kind!=="tram"||Math.abs(s.dx*u+s.dy*v)<.975)continue;
+    const t=Math.max(0,Math.min(s.L,(X-s.ax)*s.dx+(Y-s.ay)*s.dy));
+    const dx=s.ax+s.dx*t-X,dy=s.ay+s.dy*t-Y,off=dy*u-dx*v;
+    if(Math.abs(dx*u+dy*v)>1||off<1.6||off>5.3)continue;
+    candidates.push(off);
+  }
+  for(const off of candidates.sort((a,b)=>a-b)){
+    let ok=true;
+    for(let d=-5;d<=23;d+=4){
+      const tx=X+u*d-v*off,ty=Y+v*d+u*off;
+      if(!segAt(tx,ty,-.5,(r,s)=>r.kind==="tram"&&Math.abs(s.dx*u+s.dy*v)>.96)
+        ||boxHit(x+u*d-v*off,y+v*d+u*off,3,c.body.w+.5,true)){
+        ok=false;break;
+      }
+      for(let lateral=0;lateral<=off+c.body.w+.3;lateral+=.65){
+        if(!pavedAt(X+u*d-v*lateral,Y+v*d+u*lateral)){ok=false;break}
+      }
+      if(!ok)break;
+    }
+    if(!ok)continue;
+    // Keep an approach buffer behind and in front of the passing section.
+    for(let d=-32;d<=52;d+=4){
+      if(boxHit(x+u*d-v*off,y+v*d+u*off,3,c.body.w+.35,true)){ok=false;break}
+    }
+    if(ok)return -off;
+  }
+  return null;
+}
+function emergencyCorridor(T,e){
+  const a=e.box;
+  // Give approaching traffic an early warning. Do not send drivers across
+  // the kerb if a road is too narrow for passing.
+  let narrow=false,blocked=false;
+  for(const c of T.cars){
+    if(c.pending||urgentCar(c)||c.clearing>0)continue;
+    const b=c.box,dx=b.x-a.x,dy=b.y-a.y;
+    if(Math.abs(dx)>76||Math.abs(dy)>76||Math.abs(b.z-a.z)>1.6)continue;
+    const along=dx*a.u+dy*a.v,side=dy*a.u-dx*a.v,dot=b.u*a.u+b.v*a.v;
+    if(along< -10||along>75||Math.abs(side)>6||Math.abs(dot)<.8)continue;
+    if(dot>.9&&along>-9&&along<38&&Math.abs(side)<3.7)blocked=true;
+    const room=c.ln.hw-c.body.w-.14;
+    const edge=c.ln.oneway&&c.lane<0?-room:room;
+    const shift=edge-c.lane;
+    const width=Math.min(c.ln.hw,e.ln.hw);
+    if(width<c.body.w+e.body.w+.35||(!c.ln.oneway&&width<c.body.w*2+e.body.w+.25)){
+      if(dot>.9&&along>0&&Math.abs(side)<2){
+        narrow=true;
+        c.targetShift=Math.max(0,shift);
+      }
+      continue;
+    }
+    // Use the middle of wide streets. On two-way streets opposing traffic
+    // moves to its own right as well.
+
+    c.targetShift=shift;c.yielding=true;
+    e.targetShift=-e.lane;
+  }
+  e.onTramLane=false;
+  if(blocked){
+    const shift=tramPass(T,e);
+    if(shift!==null){
+      e.targetShift=shift;
+      e.onTramLane=true;
+    }
+  }
+  // With no passing space, release the queue instead. Suppress conflicting
+  // phases on the same simulated controller while the approach clears.
+  for(const s of T.signals||[]){
+    const dx=s.cx-a.x,dy=s.cy-a.y,along=dx*a.u+dy*a.v;
+    if(along< -6||along>70||Math.abs(dx*a.v-dy*a.u)>s.width/2+2||a.u*s.ux+a.v*s.uy<.85)continue;
+    for(const other of T.signals){
+      if(Math.hypot(s.cx+s.ux*14-other.cx-other.ux*14,s.cy+s.uy*14-other.cy-other.uy*14)>26)continue;
+      if(Math.abs(other.ux*s.ux+other.uy*s.uy)<.71)other.rescuePhase=0;
+      else if(narrow&&other.rescuePhase!==0)other.rescuePhase=2;
+    }
+  }
+}
+function planStreetTraffic(T){
+  ROAD_SPACE.clear();
+  for(const s of T.signals||[])s.rescuePhase=undefined;
+  const candidates=[],active=[],urgent=[];
+  // Existing traffic takes precedence over a newly streamed or recycled car.
+  for(const c of T.cars){
+    c.vehicleToken??={};
+    c.body=streetBody(c);c.targetShift=0;c.yielding=false;c.gate=Infinity;
+    if(c.pending)continue;
+    const b=vehicleBox(c,streetCarPose(c));
+    if(occupiedSpace(c,b)){c.pending=true;continue}
+    reserveSpace(c,b);
+  }
+  for(const c of T.cars){
+    if(c.pending){
+      const b=vehicleBox(c,streetCarPose(c));
+      if(occupiedSpace(c,b))continue;
+      reserveSpace(c,b);c.pending=false;c.go=urgentCar(c)?1:0;
+    }
+    if(urgentCar(c))urgent.push(c);
+    if(c.clearing>0){active.push(c.crossing);continue}
+    const left=c.dir>0?c.ln.len-c.s:c.s;
+    if(left>(urgentCar(c)?65:36))continue;
+    const opts=T.links.choices(c.ln,c.dir);
+    if(!opts.length||opts.length===1&&opts[0].dot>.86&&!c.ln.junction?.[c.dir])continue;
+    const p=c.dir>0?c.ln.pts.at(-1):c.ln.pts[0];
+    const radius=Math.min(9,Math.max(4,...opts.map(q=>q.ln.hw+1)));
+    candidates.push({c,left,x:p[0],y:p[1],z:p[2],radius,hold:radius+c.body.l+1});
+  }
+  for(const e of urgent){emergencyCorridor(T,e);releaseRescue(T,e)}
+  // A committed movement always clears first, then rescue vehicles,
+  // then the oldest waiting approach. Never queue inside the conflict area.
+  candidates.sort((a,b)=>Number(b.left<b.hold-.5)-Number(a.left<a.hold-.5)||
+    Number(urgentCar(b.c))-Number(urgentCar(a.c))||
+    (b.c.queueTime||0)-(a.c.queueTime||0)||a.left-b.left||a.c.seed-b.c.seed);
+  for(const req of candidates){
+    const {c,left,x,y,z,hold}=req,b=c.box;
+    const conflict=active.some(r=>Math.abs(r.z-z)<1.65&&Math.hypot(r.x-x,r.y-y)<Math.max(r.radius,req.radius)+1);
+    const inside=left<hold-.5;
+    const red=!urgentCar(c)&&signalLimit(b.x,b.y,b.u,b.v,c.v*(c.go??1))<left;
+    if(!inside&&(conflict||red||!trafficExitFree(T,c,T.links.next(c.ln,c.dir,c.seed)))){
+      c.gate=Math.max(0,left-hold);
+      continue;
+    }
+    if(left<hold+1.5){
+      c.clearing=left+hold;c.crossing={x,y,z,radius:req.radius};
+      active.push(c.crossing);
+    }else if(urgentCar(c)||left<hold+5)active.push(req);
+  }
+}
+function moveStreetCar(c,dt){
+  if(c.pending)return false;
+  if(dt<=0)return true;
+  if(urgentCar(c))c.blockedTime=c.go*c.v<1?(c.blockedTime||0)+dt:0;
+  const oldS=c.s,oldShift=c.shift||0;
+  const clear=driveCar(c,dt),travel=Math.abs(c.s-oldS);
+  const target=oldShift+clamp(c.targetShift-oldShift,-dt*1.6,dt*1.6);
+  const steps=Math.max(1,Math.ceil(travel/1.2));
+  let pose,b;
+  // Validate intermediate positions as well, including the receiving lane.
+  for(let i=1;i<=steps;i++){
+    c.s=oldS+c.dir*travel*i/steps;c.shift=oldShift+(target-oldShift)*i/steps;
+    const left=c.dir>0?c.ln.len-c.s:c.s;
+    if(left<0){
+      const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+      if(!q){
+        advanceLane(c);c.passToken=null;c.blockedTime=0;c.pending=true;c.shift=0;c.clearing=0;c.queueTime=0;
+        return false;
+      }
+      pose=streetCarPose({...c,...q,entry:c.exit||junctionCurve(c,q),exit:null,s:q.dir>0?-left:q.ln.len+left});
+    }else pose=streetCarPose(c);
+    b=vehicleBox(c,pose);
+    if(occupiedSpace(c,b)){
+      c.s=oldS;c.shift=oldShift;c.go=0;
+      return clear;
+    }
+  }
+  if(Math.floor(b.x/12)*65536+Math.floor(b.y/12)!==c.spaceKey)reserveSpace(c,b);
+  else c.box=b;
+  c.queueTime=c.gate<1?(c.queueTime||0)+dt:0;
+  c.clearing=Math.max(0,(c.clearing||0)-travel);
+  advanceLane(c);
+  return clear;
+}

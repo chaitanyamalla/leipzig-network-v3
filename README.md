@@ -41,7 +41,7 @@ High-density phones start at up to 1.5× rendering resolution. The map adjusts i
 
 Open **Explore → Spot a vehicle** (German **Entdecken → Fahrzeug finden**) to visit an ambulance, fire engine, refuse lorry, DHL van or Amazon van. With playback running, the camera follows for up to ten seconds. Touch the map to take over. When nearby traffic is unavailable the finder tries Georgiring.
 
-These are stylised vehicles in the simulated traffic. They respect the traffic signals and have no live tracking, dispatch or delivery data. They replace a few ordinary cars within the existing traffic limits. Run `node tests/fleet.cjs` to check the finder, rendering, night lights and camera cancellation.
+These are stylised vehicles in the simulated traffic. They have no live tracking, dispatch or delivery data. Ambulances and fire engines run as priority responses. Other drivers yield, and simulated signals can clear a narrow approach. Where the model shows continuous pavement, responders can use parallel tram rails after checking for transit. A responder stalled for over 1.2 seconds can pass through an individual blocking road vehicle. This exception excludes other responders and scheduled transit. They replace a few ordinary cars within the existing traffic limits. Run `node tests/fleet.cjs` to check the finder, rendering, night lights and camera cancellation.
 
 ## Streets and trees
 
@@ -50,6 +50,8 @@ These are stylised vehicles in the simulated traffic. They respect the traffic s
 Open Explore → Streets for four views along the inner ring. On selected one-way roads the renderer uses OpenStreetMap lane counts, directions and bicycle lane tags. The compiler measures the modelled asphalt across each road to place dividers, direction arrows, cycle symbols and tyre wear. The supplementary markings cover 424 street squares. Other sections retain the existing rendering. The source polygons and mapped lane attributes can have different survey dates. Turn arrows and signal pole positions are inferred.
 
 Run `python3 scripts/junctions.py` after rebuilding the street data or road-detail.json. The script audits the 322 street files and writes public/junctions.js. It identifies 24,358 centreline splits and 537 aligned asphalt joins. The split count includes multiple approaches to the same crossing. The audit excludes raised sections from flat intersections and leaves uncertain endpoints, including driveways and cul-de-sacs, unconnected.
+
+Moving vehicles use oriented footprints and check the turn and receiving lane before entering a junction. Sudden obstructions can still stop a vehicle during a turn. Run `node tests/priority.cjs` to exercise crossing conflicts, queues, yielding, tram clearance and the emergency fallback.
 
 Cars choose between available one-way and two-way approaches, follow curves tangent to both lanes, and slow for turns and queues. Run `node tests/traffic.cjs` to check the lane handoff on the Ring.
 

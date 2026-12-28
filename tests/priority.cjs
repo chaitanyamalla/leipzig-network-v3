@@ -1,0 +1,119 @@
+const assert=require("node:assert/strict"),{chromium}=require("playwright");
+(async()=>{
+ const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader"]});
+ try{
+ const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const errors=[];
+ p.on("pageerror",e=>errors.push(e.message));
+ p.on("console",m=>{if(/^(streets-3d|city-3d|tick |3d layer|THREE.WebGLProgram)/.test(m.text()))errors.push(m.text().slice(0,200))});
+ await p.goto((process.env.URL||'http://127.0.0.1:4183/')+'?view='+(process.env.VIEW||'ring'));
+ await p.waitForFunction(()=>CITYLOOK.traffic.cars.length>12&&BRIDGES.O);
+ await p.waitForTimeout(2000);
+ const report=await p.evaluate(()=>{
+   const T=CITYLOOK.traffic;
+   function step(dt){
+     planStreetTraffic(T);
+     for(const c of T.cars)moveStreetCar(c,dt);
+   }
+   const jams=[];let passes=0,longest=0,bumps=0,stuck=0,active=0,passed=0,yields=0;
+   const urgent=T.cars.filter(urgentCar),metrics=urgent.map(c=>[c.fleet,0,0]);
+   const start=performance.now();
+   for(let j=0;j<300;j++){
+     state.t+=.1;step(.1);
+     urgent.forEach((c,i)=>{if(!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++}});
+     for(const c of T.cars){
+       if(c.pending)continue;
+       if(j===299)active++;
+       if(c.yielding&&Math.abs(c.shift)>.3)yields++;
+       if(c.clearing>0&&c.go<.01){
+         if(c.still===20&&jams.length<4){
+           const b=c.box;
+           jams.push([j,c.clearing.toFixed(2),c.ln.cls,Math.round(c.s),Math.round(c.ln.len),
+             Math.hypot(b.x-c.crossing.x,b.y-c.crossing.y).toFixed(2),
+             [4,7,10].map(d=>boxHit(b.x+b.u*d,b.y+b.v*d,1.2,1.1,true)),
+             T.cars.filter(m=>m!==c&&!m.pending&&Math.hypot(m.box.x-b.x,m.box.y-b.y)<9).map(m=>[Math.round(m.box.x-b.x),Math.round(m.box.y-b.y),m.go.toFixed(1),m.gate,Math.round(m.clearing)])]);
+         }
+         stuck++;c.still=(c.still||0)+1;longest=Math.max(longest,c.still);
+       }else c.still=0;
+       if(c.clearing>0&&c.go>.2)passed++;
+     }
+     if(j%5===0){
+       const visible=T.cars.filter(c=>!c.pending);
+       for(let i=0;i<visible.length;i++)for(let m=0;m<i;m++)if(footprintsMeet(visible[i].box,visible[m].box)){
+         if(rescuePass(visible[i],visible[m]))passes++;else bumps++;
+       }
+     }
+   }
+   const ms=(performance.now()-start)/300;
+   TBOX.clear();T.signals=[];T.signalGrid=new Map();
+   const lane=(x,y,a,b)=>({pts:[[x,y,0],[a,b,0]],len:Math.hypot(a-x,b-y),hw:4,cls:"primary",flow:{1:[]},junction:{1:true}});
+   const west=lane(-100,0,0,0),east=lane(0,0,160,0),south=lane(0,-100,0,0),north=lane(0,0,0,160);
+   function car(ln,s,fleet){
+     const c={ln,dir:1,s,lane:1.6,v:10,k:0,seed:s,fleet,extra:fleet==null?0:FLEET[fleet].half-2.2,mates:ln.flow[1]};
+     c.mates.push(c);return c;
+   }
+   T.links={next(ln){const out=ln===west?east:ln===south?north:null;return out&&{ln:out,dir:1,lane:1.6,dot:1}},
+     choices(ln){return this.next(ln)?[this.next(ln)]:[]}};
+   const a=car(west,75),b=car(south,75),block=car(east,5);
+   T.cars=[a,b,block];block.go=0;
+   for(let i=0;i<40;i++){planStreetTraffic(T);moveStreetCar(a,.1);moveStreetCar(b,.1)}
+   const blocked=a.ln===west&&a.s<93&&b.ln===north;
+   east.flow[1].length=0;
+   T.cars=[a,b];
+   for(let i=0;i<50;i++)step(.1);
+   const released=a.ln===east;
+   const rescue=[];
+   for(const kind of [0,1]){
+     east.flow[1].length=0;west.flow[1].length=0;
+     const e=car(west,40,kind),m=car(west,69),n=car(west,78);
+     T.cars=[e,m,n];m.go=n.go=0;
+     state.t=42;
+     trafficSignals([{extra:{signals:[{cx:-19,cy:0,ux:1,uy:0,width:8,offset:0,angle:0}]}}],T);
+     let min=100,side=0;
+     for(let i=0;i<60;i++){
+       step(.1);min=Math.min(min,e.v*e.go);side=Math.max(side,m.shift);
+       if(footprintsMeet(e.box,m.box)||footprintsMeet(e.box,n.box))bumps++;
+     }
+     rescue.push({kind,min,side,passed:e.ln===east,stopped:n.ln===west});
+   }
+   // A controlled road section with embedded parallel tram rails.
+   const g=T.G,[X,Y]=localKX(g,0,0),I=Math.floor(X/300),J=Math.floor(Y/300);
+   CITYLOOK.s.seg=new Map();
+   STREETS.polys=new Map();
+   for(let i=I-1;i<=I+1;i++)for(let j=J-1;j<=J+1;j++)
+     STREETS.polys.set(i+","+j,{r:[["a",[[[0,0,6000,0,0,6000,-6000,0]]]]]});
+   const rail={kind:"tram",w:2.5,ln:[[(X-90)/C_KX,(Y+1)/C_KY],[(X+90)/C_KX,(Y+1)/C_KY]]};
+   segAdd(CITYLOOK.s,rail);
+   const main=lane(-100,0,100,0);
+   main.r={done:true};main.hw=3.1;
+   const engine=car(main,100,1),queue=car(main,121);
+   T.cars=[engine,queue];T.signals=[];T.signalGrid=new Map();
+   planStreetTraffic(T);
+   const bypass=engine.onTramLane;
+   for(let i=0;i<15;i++)step(.1);
+   const moved=engine.shift< -2;
+   rail.kind="rail";
+   const avoidsRail=tramPass(T,engine)===null;
+   rail.kind="tram";
+   TBOX.set(obstacleKey(20,1),[[20,1,1,0,8,1.4]]);
+   const avoidsTram=tramPass(T,engine)===null;
+   TBOX.clear();STREETS.polys.clear();
+   const avoidsMedian=tramPass(T,engine)===null;
+   main.flow[1].length=0;main.hw=2.8;
+   const ambulance=car(main,60,0),jam=car(main,68);
+   jam.go=0;T.cars=[ambulance,jam];
+   let fallback=false;
+   for(let i=0;i<70;i++){
+     planStreetTraffic(T);moveStreetCar(ambulance,.1);
+     if(rescuePass(ambulance,jam))fallback=true;
+   }
+   const escaped=fallback&&ambulance.s>jam.s+8&&!ambulance.passToken;
+   return {jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
+ });
+ console.log(report,errors.slice(0,2));
+ assert.deepEqual(errors,[]);
+ assert(report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
+ assert(report.bumps===0&&report.blocked&&report.released&&report.active>10&&report.passed>0);
+ assert(report.rescue.every(r=>r.min>0&&r.side>.4&&r.passed&&r.stopped));
+ }finally{await browser.close()}
+})()

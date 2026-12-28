@@ -1430,7 +1430,7 @@ function streetLinks(chunks,G){
     if(!LANE_DENS[ln.cls])continue;
     active.set(ln.r,ln);
     ln.flow={1:[],"-1":[]};
-    ln.next={};
+    ln.next={};ln.junction={};
     for(const dir of ln.oneway?[1]:[1,-1]){
       const [x,y,a,z]=lanePoint(ln,dir===1?0:ln.len,0), k=cell(x,y);
       if(!grid.has(k))grid.set(k,[]);
@@ -1445,6 +1445,7 @@ function streetLinks(chunks,G){
       for(const q of grid.get(cell(x+i*5,y+j*5))||[]){
         if(q.ln===ln||Math.abs(q.z-z)>.65)continue;
         const d=Math.hypot(x-q.x,y-q.y),dot=Math.cos(a-q.angle)*dir;
+        if(d<=1.8&&Math.abs(dot)<.85)ln.junction[dir]=true;
         if(dot<-.35||d>(dot>.88?4.5:1.8))continue;
         if(dot<.85&&(ln.bridge!==q.ln.bridge||ln.cls==="motorway"||q.ln.cls==="motorway"))continue;
         const cost=d+7*(1-dot)+(q.ln.cls===ln.cls?0:1.8)+.3*Math.abs(ln.hw-q.ln.hw);
@@ -1499,6 +1500,11 @@ function curvePose({a,b,u,v},t){
   return [coord(0),coord(1),Math.atan2(slope(1),slope(0)),a[3]*f+b[3]*t];
 }
 function streetCarPose(c){
+  const p=unshiftedCarPose(c);
+  if(c.shift){p[0]+=Math.sin(p[2])*c.shift;p[1]-=Math.cos(p[2])*c.shift}
+  return p;
+}
+function unshiftedCarPose(c){
   const done=c.dir>0?c.s:c.ln.len-c.s,left=c.ln.len-done;
   if(c.entry&&done<c.entry.span)return curvePose(c.entry,.5+.5*done/c.entry.span);
   if(left<8){
@@ -1560,7 +1566,7 @@ function refreshTraffic(G){
         continue;
       }
       if(!T.links.longEnough(ln,dir,Math.abs(seed)+i))continue;
-      cars.push({origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
+      cars.push({pending:true,origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
                  lane, col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk || ln.path){
@@ -1685,13 +1691,19 @@ function boxHit(x,y,gl,gw,ahead=false){
 }
 function driveCar(c, dt){                                 // returns false while a tram or bus is where the car would be
   const [x,y,a]=streetCarPose(c), ux=Math.cos(a), uy=Math.sin(a);
-  let want = 1;
+  const emergency=urgentCar(c),committed=c.clearing>0;
+  let want=emergency?Math.min(21,Math.max(14,c.v*1.6))/c.v:1;
+  if(c.yielding)want=Math.min(want,.18);
   for (const d of [4, 7, 10]){ const X = x + ux*d, Y = y + uy*d; if (boxHit(X,Y,1.2,1.1,true)){ want = 0; break; } }
   // Speed-dependent spacing, with a hard minimum even on slow frames.
   const speed=c.v*(c.go??1),remaining=c.dir>0?c.ln.len-c.s:c.s;
-  let limit=Infinity;
+  let limit=c.gate;
   function follow(m,gap){
-    if(m===c||gap<=0||gap>40)return;
+    if(m===c||m.pending||gap<=0||gap>40||rescuePass(c,m))return;
+    if(emergency&&(m.yielding||c.onTramLane)&&m.box){
+      const offset=Math.abs((m.box.x-x)*uy-(m.box.y-y)*ux);
+      if(offset>c.body.w+m.body.w+.16)return;
+    }
     const space=Math.max(0,gap-5.8-(c.extra||0)-(m.extra||0)),lead=m.v*(m.go??1);
     limit=Math.min(limit,space);
     want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/(1.1*c.v));
@@ -1701,18 +1713,19 @@ function driveCar(c, dt){                                 // returns false while
     const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
     if(q){
       for(const m of q.ln.flow[q.dir])follow(m,remaining+(q.dir>0?m.s:q.ln.len-m.s));
-      const target=q.dot<.84?4.8:LANE_SPEED[q.ln.cls]||8;
+      const target=q.dot<.84?(emergency?7:4.8):(LANE_SPEED[q.ln.cls]||8)*(emergency?1.65:1);
       want=Math.min(want,Math.sqrt(target*target+5*Math.max(0,remaining-7))/c.v);
     }
   }
-  if(c.entry&&c.ln.len-remaining<c.entry.span)want=Math.min(want,(LANE_SPEED[c.ln.cls]||8)/c.v);
-  const stop=signalLimit(x+ux*(c.extra||0),y+uy*(c.extra||0),ux,uy,speed);
+  if(!emergency&&c.entry&&c.ln.len-remaining<c.entry.span)want=Math.min(want,(LANE_SPEED[c.ln.cls]||8)/c.v);
+  const stop=emergency||committed?Infinity:signalLimit(x+ux*(c.extra||0),y+uy*(c.extra||0),ux,uy,speed);
   limit=Math.min(limit,stop);
-  want=Math.min(want,Math.sqrt(5*stop)/c.v);
+  want=Math.min(want,Math.sqrt(5*limit)/c.v);
   // A stopped driver reacts to green after a small individual delay.
-  if(stop<.15)c.wait=.32+.55*hash2(c.seed,4,9);
+  if(emergency||committed)c.wait=0;
+  else if(stop<.15)c.wait=.32+.55*hash2(c.seed,4,9);
   else if(c.wait>0){c.wait-=dt;want=0;}
-  const v=Math.max(0,speed+Math.max(-4.6*dt,Math.min(2.15*dt,want*c.v-speed)));
+  const v=Math.max(0,speed+Math.max(-4.6*dt,Math.min((emergency?4.1:2.15)*dt,want*c.v-speed)));
   c.go=Math.min(v,dt>0?limit/dt:v)/c.v;
   c.s+=c.dir*Math.min(limit,c.v*c.go*dt);
   return ![-1.9, 0, 1.9].some(d => boxHit(x + ux*d, y + uy*d, 0.5, 0.75));
@@ -1802,15 +1815,15 @@ const cityStreetsLayer = {
       T.cx = -gx/k; T.cy = -gy/k;
       if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
       const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
-      drawSignals(this,T,put,gx,gy,k,z>=16);
       trafficBoxes(G, T);
+      planStreetTraffic(T);
+      drawSignals(this,T,put,gx,gy,k,z>=16);
       for (const c of T.cars){
         // Offscreen traffic keeps moving at a lower simulation frequency.
         c.elapsed=(c.elapsed||0)+dt*moving;
-        if(phone&&c.outside&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
-        const clear=driveCar(c,Math.min(.25,c.elapsed));
+        if(phone&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
+        const clear=moveStreetCar(c,Math.min(.25,c.elapsed));
         c.elapsed=0;
-        advanceLane(c);
         const [x,y,a,zz]=streetCarPose(c);
         if (!clear) continue;
         const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,14,zz); if(c.outside)continue;

@@ -6,6 +6,7 @@ function signalPhase(angle,time){
   return t<29?2:t<32?1:t<71?0:3; // green, amber, red, red + amber
 }
 function controllerPhase(s){
+  if(s.rescuePhase!==undefined)return s.rescuePhase;
   return s.offset===undefined?signalPhase(s.angle,state.t):signalPhase(Math.PI/2,state.t+s.offset);
 }
 function signalPole(wide){
