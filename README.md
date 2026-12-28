@@ -37,6 +37,12 @@ The four-step tab tour appears on the first regular visit. Open the yellow tram 
 
 High-density phones start at up to 1.5× rendering resolution. The map adjusts its pixel ratio based on render intervals, screen area and reported device memory. Offscreen car simulation runs less often, and collision checks use a local 64 m grid. Run `node tests/mobile.cjs` for the Chrome phone layout, signal phases and lighting checks.
 
+## Service vehicles
+
+Open **Explore → Spot a vehicle** (German **Entdecken → Fahrzeug finden**) to visit an ambulance, fire engine, refuse lorry, DHL van or Amazon van. With playback running, the camera follows for up to ten seconds. Touch the map to take over. When nearby traffic is unavailable the finder tries Georgiring.
+
+These are stylised vehicles in the simulated traffic. They respect the traffic signals and have no live tracking, dispatch or delivery data. They replace a few ordinary cars within the existing traffic limits. Run `node tests/fleet.cjs` to check the finder, rendering, night lights and camera cancellation.
+
 ## Streets and trees
 
 ![Georgiring with direction arrows and tram tracks](docs/georgiring.jpg)

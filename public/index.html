@@ -5518,6 +5518,7 @@ function tickBody(ts){
   // Follow cam: keep the vehicle centred every frame (after the initial fly-in),
   // but let the user pinch/rotate without fighting them.
   camZoomMode();
+  if(fleetWatch)trackFleet(ts);
   if (state.follow && state.selected && ts > followFrom && !map.isMoving()){
     const pos = positionNow(state.selected);
     if (pos) map.jumpTo({center:[pos.lon, pos.lat], ...camZoomStep(dt)});
@@ -5778,6 +5779,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="signals.js"></script>
 <script src="night.js"></script>
 <script src="junctions.js"></script>
+<script src="fleet.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
 <script src="monument.js"></script>

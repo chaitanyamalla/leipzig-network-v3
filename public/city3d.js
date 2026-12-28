@@ -1611,6 +1611,7 @@ function refreshTraffic(G){
   T.parked = parked; T.lamps = lamps; NIGHT.fixtures(G,T); T.masts = masts; T.fresh = true;
   // cars of the same lane, so that they keep their distance
   for(const c of cars){ c.mates=c.ln.flow[c.dir]; c.mates.push(c); }
+  assignFleet(cars);
   T.cars = cars; T.peds = peds; T.G = G;
 }
 const isStreet = r => isRoad(r) || isTrack(r);
@@ -1691,7 +1692,7 @@ function driveCar(c, dt){                                 // returns false while
   let limit=Infinity;
   function follow(m,gap){
     if(m===c||gap<=0||gap>40)return;
-    const space=Math.max(0,gap-5.8),lead=m.v*(m.go??1);
+    const space=Math.max(0,gap-5.8-(c.extra||0)-(m.extra||0)),lead=m.v*(m.go??1);
     limit=Math.min(limit,space);
     want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/(1.1*c.v));
   }
@@ -1705,7 +1706,7 @@ function driveCar(c, dt){                                 // returns false while
     }
   }
   if(c.entry&&c.ln.len-remaining<c.entry.span)want=Math.min(want,(LANE_SPEED[c.ln.cls]||8)/c.v);
-  const stop=signalLimit(x,y,ux,uy,speed);
+  const stop=signalLimit(x+ux*(c.extra||0),y+uy*(c.extra||0),ux,uy,speed);
   limit=Math.min(limit,stop);
   want=Math.min(want,Math.sqrt(5*stop)/c.v);
   // A stopped driver reacts to green after a small individual delay.
@@ -1752,6 +1753,7 @@ const cityStreetsLayer = {
     this.pedM.push(...this.pedM.slice().map(q => { const g = lowPoly(q.geometry, 0.1); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); }));
     this.halo=lampHalo(inst);
     this.carLenses=carLights(this);
+    prepareFleet(this,inst);
     this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
     // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
     this.poolMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8, uniforms:{uA:{value:0}},
@@ -1788,6 +1790,9 @@ const cityStreetsLayer = {
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
     NIGHT.cars.length=0;
+    for(const f of this.fleet)f.mesh.count=0;
+    this.beacons.count=0;
+    if(state.playing)this.beaconTime+=dt;
     const showT = z >= 15.5 && G;
     if(showT){T.cx=(o.x-G.x)/G.m;T.cy=(G.y-o.y)/G.m;}
     if (showT && (CITYLOOK.s.changed || T.G !== G)){ CITYLOOK.s.changed = false; refreshTraffic(G); }
@@ -1809,6 +1814,11 @@ const cityStreetsLayer = {
         const [x,y,a,zz]=streetCarPose(c);
         if (!clear) continue;
         const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,14,zz); if(c.outside)continue;
+        if(c.fleet!=null){
+          drawFleet(this,c,x,y,a,.13+zz,put);
+          if(atm.lightsOn)NIGHT.cars.push([x+c.extra*Math.cos(a),y+c.extra*Math.sin(a),a]);
+          continue;
+        }
         const kd = VIEW.ppm(X, Y) < 14 ? c.k + 3 : c.k, M = this.carM[kd], i = nc[kd]++; if (i >= 600) continue;
         if(atm.lightsOn)NIGHT.cars.push([x,y,a]);
         put(M, i, x, y, a, 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
@@ -1850,6 +1860,7 @@ const cityStreetsLayer = {
     NIGHT.paint(T,showT?z:0);
     this.halo.material.uniforms.screen.value.set(map.getCanvas().width,map.getCanvas().height);
     this.halo.visible=this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.19*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
+    finishFleet(this);
     this.carM.forEach((M,i)=>{
       sendInstances(M,nc[i]);
       this.carLenses[i].visible=atm.lightsOn&&M.visible;

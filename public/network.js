@@ -268,9 +268,26 @@
     q.oninput=cat.onchange=()=>{limit=30;refresh()};
     refresh();
   }
+  function findService(k){
+    close();
+    if(spotFleet(k))return;
+    map.easeTo({...CAMERAS.ring,duration:600});
+    map.once("moveend",()=>{
+      let tries=0;
+      const timer=setInterval(()=>{
+        if(map.isMoving()||spotFleet(k))clearInterval(timer);
+        else if(++tries===20){
+          clearInterval(timer);
+          exToast(tr("No vehicle nearby. Try another area.","Kein Fahrzeug in der Nähe. Versuche ein anderes Gebiet."));
+        }
+      },250);
+    });
+  }
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
       '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
+      '<h3>'+tr("Spot a vehicle","Fahrzeug finden")+'</h3><div class="places3" id="fleetFinder">'+
+      FLEET.map((f,k)=>btn(tr(...f.name),()=>findService(k))).join("")+'</div>'+
       views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
       views("Weiße Elster & Karl-Heine-Kanal",["canal","elster","viaduct","bogen"])+
       views("Völkerschlachtdenkmal",["monument","terrace"])+

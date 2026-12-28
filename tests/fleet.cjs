@@ -1,0 +1,31 @@
+const {chromium}=require("playwright"),assert=require("node:assert/strict");
+(async()=>{
+ const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader"]});
+ try{
+ const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
+ const errors=[];
+ p.on("pageerror",e=>errors.push(e.message));
+ p.on("console",m=>{if(/^(streets-3d|city-3d|tick |3d layer|THREE.WebGLProgram|WebGL: INVALID)/.test(m.text()))errors.push(m.text().slice(0,200))});
+ await p.goto((process.env.URL||'http://127.0.0.1:4183/')+'?lang=en&view=ring',{waitUntil:'domcontentloaded'});
+ await p.waitForFunction(()=>replayReady&&CITYLOOK.traffic.cars.length>90&&cityStreetsLayer.fleet);
+ await p.waitForTimeout(1700);
+ console.log('fleet',await p.evaluate(()=>FLEET.map((_,k)=>CITYLOOK.traffic.cars.filter(c=>c.fleet===k).length)),errors.slice(0,2));
+ await p.evaluate(()=>{stopLive();state.playing=false;state.light="day";atmDirty=true;repaint()});
+ for(let k=0;k<5;k++){
+   await p.locator('#tabs3 button').nth(2).click();
+   await p.locator('#fleetFinder button').nth(k).click();
+   await p.waitForTimeout(1700);
+   const report=await p.evaluate(k=>[map.getZoom(),cityStreetsLayer.fleet[k].mesh.count,CITYLOOK.traffic.cars.filter(c=>c.fleet===k).length],k);
+   console.log(k,report,errors.slice(0,2));
+   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/fleet'+k+'.jpg',quality:94});
+   assert(report[1]>0);
+ }
+ await p.evaluate(()=>{state.playing=true;state.light="night";atmDirty=true;repaint()});
+ await p.waitForFunction(()=>cityStreetsLayer.fleet.some(f=>f.lamps.visible));
+ await p.waitForTimeout(1000);
+ assert(await p.evaluate(()=>fleetWatch?.k===4));
+ await p.mouse.click(100,300);
+ assert(await p.evaluate(()=>fleetWatch===null));
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})()
