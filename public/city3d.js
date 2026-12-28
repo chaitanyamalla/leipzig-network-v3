@@ -1243,7 +1243,7 @@ function cityChunks(D, opts){
   for (const [k, ch] of D.chunks){
     if (wanted.has(k)) continue;
     ch.mesh.visible = false;
-    if (t0 - ch.used > 20000){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); D.chunks.delete(k); D.changed = true; }
+    if (t0 - ch.used > (phoneish()?5500:12000)){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); D.chunks.delete(k); D.changed = true; }
   }
   if (want.some(w => D.chunks.get(w.k)?.ver !== verOf(w.k))) map.triggerRepaint();
 }
@@ -1551,7 +1551,7 @@ const cityStreetsLayer = {
         this.q.setFromAxisAngle(this.ax, r[2]); M.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + 0.13), this.q, this.sc.set(1, 1, 1))); M.instanceColor.setXYZ(i, ...r[5]); }
       this.parkM.forEach((M, i) => sendInstances(M, nq[i]));
       for (const M of [...this.parkM, this.lampM, this.mastM, this.poolM, this.bulbM]){ M.position.set(gx, gy, 0); M.scale.setScalar(k); }
-      if (state.playing) map.triggerRepaint();
+
     }
     // the overhead wires, one line mesh per square
     for (const [key, w] of this.wires){ const ch = CITYLOOK.s.chunks.get(key); if (!ch || w.ch !== ch){ this.scene.remove(w); w.geometry.dispose(); this.wires.delete(key); } else w.visible = false; }

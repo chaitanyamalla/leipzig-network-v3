@@ -897,7 +897,7 @@ function overviewZoom(){
 }
 const map = new maplibregl.Map({
   container:"map",
-  pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), antialias:true,       // smooth edges: no flicker while zooming
+  pixelRatio: Math.min(window.devicePixelRatio || 1, innerWidth<=700 ? 1.15 : 1.5), antialias:true,       // smooth edges: no flicker while zooming
   style:styleFor(startMap, false),
   transformRequest,
   minZoom:overviewZoom(),maxPitch:75, ...CAMERAS.centre,
@@ -1629,7 +1629,14 @@ function placeBridges(L, o, m0, castShadows){
   const on = state.opts.buildings3d !== false && map.getZoom() >= 13.8 && !window.BR_HIDE;          // BR_HIDE: debugging aid
   const O = BRIDGES.O, k = O.m/m0, cx = (o.x - O.x)/O.m, cy = -(o.y - O.y)/O.m, z = map.getZoom(), R = (z > 16 ? 1900 : z > 15 ? 3000 : 5000)*(phoneish() ? 0.8 : 1) + 700; let made = 0;
   for (const c of BRIDGES.cells.values()){
-    const near = on && Math.hypot(c.x - cx, c.y - cy) < R;
+    const distance=Math.hypot(c.x-cx,c.y-cy);
+    const near=on&&distance<R;
+    if(c.mesh&&distance>R+1100){
+      L.scene.remove(c.mesh,c.sh);
+      c.mesh.geometry.dispose();
+      c.sh.geometry.dispose();
+      c.mesh=c.sh=null;
+    }
     if (near && !c.mesh){ if (made++ > 1){ repaint(); continue; } [c.mesh, c.sh] = buildBridgeMesh(L, c.list); }
     if (!c.mesh) continue;
     c.mesh.visible = near; c.sh.visible = near && castShadows;
@@ -1984,8 +1991,8 @@ const vehicleLayer = {
     // Badges are drawn in the same frame as the models, so they move together.
     drawBadges(badgeItems);
     lastPaintT = state.t;
-    if (state.playing) this.map.triggerRepaint();
-    else treesKeepAlive(this);                       // swaying trees keep moving (about 30 fps)
+
+    treesKeepAlive(this);                       // swaying trees keep moving (about 30 fps)
   },
 };
 
@@ -3269,7 +3276,7 @@ function placeTrees(L, o, m0, castShadows){
 }
 // while the replay is paused: keep the trees swaying at about 30 frames a second
 function treesKeepAlive(L){
-  if (state.playing || !L.trees.trunk.visible || map.getZoom() < TREE_SWAYZ) return;
+  if (document.hidden || graphicsLost || state.playing || !L.trees.trunk.visible || map.getZoom() < TREE_SWAYZ) return;
   const now = performance.now();
   if (now - TREES.repaintAt < 30) return;
   TREES.repaintAt = now;
@@ -3997,12 +4004,12 @@ map.on("load", async () => {
   goLive();
   // back after an automatic reload (graphics were lost): same replay time and speed
   const v = window.__lnrResume;
-  if (v && typeof v.t === "number" && Math.abs(v.t - state.t) > 5){
+  if (v && !v.live && typeof v.t === "number"){
     stopLive(); state.t = v.t; state.speed = v.speed || 1; $("speed").value = String(state.speed);
     state.playing = !!v.playing; $("play").textContent = state.playing ? "❚❚" : "▶";
     $("slider").value = Math.floor(state.t); repaint();
   }
-  requestAnimationFrame(tick);
+  replayReady=true; queueFrame();
   // the line editor: /admin (or ?admin)
   if (/[?&]admin\b/.test(location.search) || location.hash === "#admin"){
     const sc = document.createElement("script"); sc.src = "admin.js?v=" + Date.now(); document.body.appendChild(sc);
@@ -5368,45 +5375,58 @@ function colorOf(trip){
 
 let followFrom = 0, lastAtm = 0, atmDirty = true;
 let lastTs = null, lastFollow = 0, lastVehRender = 0;
-let tickAt = 0;
+let replayReady=false, frameId=null, graphicsLost=false;
+function queueFrame(){
+  if(replayReady&&!graphicsLost&&!document.hidden&&frameId===null)
+    frameId=requestAnimationFrame(tick);
+}
 function tick(ts){
-  requestAnimationFrame(tick);              // the next frame first: an error below must not stop the replay
-  tickAt = performance.now();
+  frameId=null;
+  if(document.hidden||graphicsLost)return;
+  queueFrame();
   try { tickBody(ts); } catch (e){ console.warn("tick", e); }
 }
-// watchdog: if the frame loop ever stops while the page is visible, start it again
-setInterval(() => {
-  if (document.visibilityState === "visible" && tickAt && performance.now() - tickAt > 3000){ tickAt = performance.now(); requestAnimationFrame(tick); }
-}, 2000);
-// When the phone takes the graphics away (low memory, tab long in the background), the map cannot draw
-// any more: reload the page and come back to the same place, zoom, tilt and time.
-(function(){
-  try {
-    const v = JSON.parse(sessionStorage.getItem("lnr-view") || "null");
-    sessionStorage.removeItem("lnr-view");
-    if (v && Date.now() - v.at < 120000){
-      map.once("load", () => { map.jumpTo({center:v.c, zoom:v.z, pitch:v.p, bearing:v.b}); });
-      window.__lnrResume = v;
-    }
-  } catch (e) {}
-  let reloading = false;
-  const reload = () => {
-    if (reloading) return; reloading = true;
-    try {
-      const c = map.getCenter();
-      sessionStorage.setItem("lnr-view", JSON.stringify({c:[c.lng, c.lat], z:map.getZoom(), p:map.getPitch(),
-        b:map.getBearing(), t:state.t, playing:state.playing, speed:state.speed, at:Date.now()}));
-    } catch (e) {}
-    location.reload();
-  };
-  map.getCanvas().addEventListener("webglcontextlost", e => {
-    e.preventDefault();
-    // give the browser a moment to hand it back; if the tab is hidden, wait until it is shown
-    const go = () => setTimeout(reload, 600);
-    if (document.visibilityState === "visible") go();
-    else document.addEventListener("visibilitychange", function f(){ if (document.visibilityState === "visible"){ document.removeEventListener("visibilitychange", f); go(); } });
-  }, false);
-})();
+function suspendReplay(){
+  if(frameId!==null)cancelAnimationFrame(frameId);
+  frameId=null;
+  lastTs=null;
+  try{
+    if(!replayReady)return;
+    const c=map.getCenter();
+    sessionStorage.setItem("lnr-view",JSON.stringify({c:[c.lng,c.lat],z:map.getZoom(),p:map.getPitch(),
+      b:map.getBearing(),t:state.t,playing:state.playing,speed:state.speed,live:live.on,
+      url:location.href,at:Date.now()}));
+  }catch{}
+}
+function resumeReplay(){
+  if(document.hidden||graphicsLost)return;
+  try{sessionStorage.removeItem("lnr-view")}catch{}
+  lastVehRender=0;
+  queueFrame();
+  map.triggerRepaint();
+}
+// Browsers can evict a background tab entirely. Recover its view on a fresh load.
+try{
+  const v=JSON.parse(sessionStorage.getItem("lnr-view")||"null");
+  sessionStorage.removeItem("lnr-view");
+  if(v&&v.url===location.href&&Date.now()-v.at<86400000){
+    map.once("load",()=>map.jumpTo({center:v.c,zoom:v.z,pitch:v.p,bearing:v.b}));
+    window.__lnrResume=v;
+  }
+}catch{}
+document.addEventListener("visibilitychange",()=>document.hidden?suspendReplay():resumeReplay());
+window.addEventListener("pagehide",suspendReplay);
+window.addEventListener("pageshow",e=>{if(e.persisted)resumeReplay()});
+map.getCanvas().addEventListener("webglcontextlost",e=>{
+  e.preventDefault();
+  graphicsLost=true;
+  suspendReplay();
+});
+map.getCanvas().addEventListener("webglcontextrestored",()=>{
+  graphicsLost=false;
+  WATER.dirty=true;
+  resumeReplay();
+});
 function tickBody(ts){
   if (lastTs === null) lastTs = ts;
   const dt = Math.min(0.1, (ts-lastTs)/1000); lastTs = ts;
@@ -5418,7 +5438,7 @@ function tickBody(ts){
   }
   $("clock").textContent = fmt(Math.min(state.t, 86399));
   $("nowBtn").classList.toggle("live", live.on);
-  if (ts - lastVehRender > 33){ lastVehRender = ts; renderVehicles(ts, dt); }
+  if ((state.playing || lastVehRender===0 || state.t!==lastPaintT || map.isMoving() || EX.on || ts-lastVehRender>500) && ts-lastVehRender>32){ lastVehRender = ts; renderVehicles(ts, dt); if(state.playing)repaint(); }
   // Follow cam: keep the vehicle centred every frame (after the initial fly-in),
   // but let the user pinch/rotate without fighting them.
   camZoomMode();
