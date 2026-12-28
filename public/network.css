@@ -202,3 +202,6 @@ body.clean #fleetBar{display:none}
 #sightBrowser :is(input,select){width:100%;margin-bottom:6px;min-height:40px}
 #body3 #atlasCount{font-size:12px;margin:6px 0}
 #fleetTask{color:var(--signal);padding:2px 4px 5px;font-weight:650;font-size:13px}
+#fleetJob{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+#fleetJob #fleetTask{flex:1;line-height:1.28}
+#fleetBar #watchJob{color:#ffdc76;flex:none;border:1px solid #ffcf323d;padding:0 8px;background:#ffcf3210;min-height:33px;font-size:12px}

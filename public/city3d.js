@@ -1711,7 +1711,7 @@ function driveCar(c, dt){                                 // returns false while
       if(offset>width)return;
       // Pass a curbside stop only with enough paved width. Collision
       // checks below still protect oncoming traffic and merging cars.
-      const shift=width-(m.shift||0);
+      const shift=width+.18-(m.shift||0);
       if(!c.yielding&&shift>0&&shift<c.lane+c.ln.hw-c.body.w-.25){
         c.passing=m;c.passShift=shift;c.targetShift=-shift;
         want=Math.min(want,4/c.v);
@@ -1787,7 +1787,7 @@ const cityStreetsLayer = {
     this.pedM.push(...this.pedM.slice().map(q => { const g = lowPoly(q.geometry, 0.1); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); }));
     this.halo=lampHalo(inst);
     this.carLenses=carLights(this);
-    prepareFleet(this,inst);
+    prepareFleet(this,inst);this.crews=prepareCrews(this,inst);
     this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
     // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
     this.poolMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8, uniforms:{uA:{value:0}},
@@ -1826,7 +1826,7 @@ const cityStreetsLayer = {
     fleetHits.length=0;
     NIGHT.cars.length=0;
     for(const f of this.fleet)f.mesh.count=0;
-    this.beacons.count=0;
+    this.beacons.count=0;this.crews.begin(phone);
     if(state.playing)this.beaconTime+=dt;
     const showT = z >= 15.5 && G;
     if(showT){T.cx=(o.x-G.x)/G.m;T.cy=(G.y-o.y)/G.m;}
@@ -1851,9 +1851,11 @@ const cityStreetsLayer = {
         if(c.unit&&!c.retired&&!c.pending&&moving&&state.speed===1)Dispatch.record(c,fleetNow);
         const [x,y,a,zz]=streetCarPose(c);
         if (!clear) continue;
-        const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,14,zz); if(c.outside)continue;
+        const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,c.parked?23:14,zz); if(c.outside)continue;
         if(c.fleet!=null){
           drawFleet(this,c,x,y,a,.13+zz,put);
+          c.crew=null;
+          if(c.parked)this.crews.draw(c,x,y,a,.13+zz,gx,gy,k);
           if(atm.lightsOn)NIGHT.cars.push([x+c.extra*Math.cos(a),y+c.extra*Math.sin(a),a]);
           continue;
         }
@@ -1898,7 +1900,7 @@ const cityStreetsLayer = {
     NIGHT.paint(T,showT?z:0);
     this.halo.material.uniforms.screen.value.set(map.getCanvas().width,map.getCanvas().height);
     this.halo.visible=this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.19*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
-    finishFleet(this);
+    finishFleet(this);this.crews.finish();
     this.carM.forEach((M,i)=>{
       sendInstances(M,nc[i]);
       this.carLenses[i].visible=atm.lightsOn&&M.visible;

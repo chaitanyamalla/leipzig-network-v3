@@ -166,7 +166,7 @@ function finishFleet(layer){
 }
 // Pick a side with a clear view of the vehicle. Only run this ray test on
 // request, using the already decoded city survey around the selected car.
-function fleetView(g,x,y,a,z){
+function fleetView(g,x,y,a,z,crew=-1){
   const [X,Y]=localKX(g,x,y),models=[];
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
     const key=(Math.floor(X/300)+i)+","+(Math.floor(Y/300)+j);
@@ -185,6 +185,17 @@ function fleetView(g,x,y,a,z){
       }
     }
     return false;
+  }
+  if(crew>=0){
+    // For pickups and bin work, look past the back bumper. Deliveries
+    // are best seen looking across the street towards the facade.
+    const offsets=crew>=3?[159,197,135,220,110]:crew===1?[100,78,115,62,90]:[47,67,86,109];
+    const spread=crew===1?2.45:crew>=3?.28:.95;
+    for(const pitch of crew===1?[25,18,10]:[46,34,21,12])for(const offset of offsets){
+      const bearing=offset-a*180/Math.PI;
+      if(![-spread,0,spread].some(t=>blocked(t*Math.cos(a),t*Math.sin(a),bearing*Math.PI/180,pitch)))return {bearing,pitch};
+    }
+    return {bearing:90-a*180/Math.PI,pitch:6};
   }
   for(const pitch of [56,40,26])for(const offset of [150,30,202,-22]){
     const bearing=offset-a*180/Math.PI;
@@ -223,7 +234,7 @@ function fleetCentre(g,x,y){
 }
 const fleetBar=document.createElement("section");
 fleetBar.id="fleetBar";fleetBar.hidden=true;
-fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><div id="fleetTask"></div><button id="fleetBase" type="button"></button><nav></nav>';
+fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><div id="fleetJob"><div id="fleetTask"></div><button type="button" id="watchJob"></button></div><button id="fleetBase" type="button"></button><nav></nav>';
 document.body.append(fleetBar);
 const fleetViews=[["Orbit","Frei"],["Chase","Hinten"],["Side","Seite"],["Above","Oben"]];
 const fleetButtons=fleetViews.map((names,i)=>{
@@ -232,12 +243,47 @@ const fleetButtons=fleetViews.map((names,i)=>{
   fleetBar.querySelector("nav").append(b);
   return b;
 });
+// Offer an explicit replay seek, leaving the clock untouched when a crew
+// is already working. Fall back to the last run before midnight.
+function jobTime(u){
+  const now=Dispatch.clock(),phase=((now+u.offset)%u.period+u.period)%u.period;
+  let next=Infinity,last=-Infinity;
+  for(const [i,d] of u.jobs){
+    if(i>u.last)break;
+    const start=(u.times[i]+u.times[i+1]-d)/2;
+    const at=state.t+(start-phase+u.period)%u.period;
+    if(at+d<86400)next=Math.min(next,at);
+    last=Math.max(last,at-u.period);
+  }
+  return Number.isFinite(next)?next:last;
+}
+function jobButton(w){
+  const btn=$("watchJob"),u=w.unit,{i,left}=Dispatch.sample(u);
+  const label=left&&i<=u.last?(LANG==="de"?"Team ansehen":"View crew"):
+    (LANG==="de"?"Zum Halt ":"Replay ")+fmt(jobTime(u)).slice(0,5)+" ▶";
+  if(btn.textContent!==label)btn.textContent=label;
+}
+$("watchJob").onclick=()=>{
+  const w=fleetWatch,u=w.unit,{i,left}=Dispatch.sample(u);
+  if(!left||i>u.last){
+    stopLive();state.t=jobTime(u)+.45;
+    state.speed=1;$("speed").value="1";state.playing=true;$("play").textContent="❚❚";
+    $("slider").value=state.t;drawHistogram();Dispatch.lastSync=-Infinity;
+  }
+  w.mode=4;w.crewAngle=null;w.needView=false;w.second=null;FZ.target=null;
+  const [lng,lat,a]=Dispatch.location(u);
+  w.heading=90-a*180/Math.PI;
+  fleetLabels();
+  map.easeTo({center:[lng,lat],bearing:w.heading+(w.k>=3?69:-43),
+    zoom:w.k===1?20.29:21.42,pitch:w.k>=3?46:50,duration:450});
+  repaint();
+};
 function fleetLabels(){
   if(!fleetWatch)return;
   const de=LANG==="de"?1:0;
   fleetBar.querySelector("b").textContent=FLEET[fleetWatch.k].name[de];
   const unit=fleetWatch.unit;
-  $("fleetTask").textContent=Dispatch.status(unit);
+  $("fleetTask").textContent=Dispatch.status(unit);jobButton(fleetWatch);
   $("fleetBase").textContent=unit.id+" · "+unit.name+" ↔ "+unit.zone+"  ↗";
   $("fleetBase").title=de?"Standort anzeigen":"Show base";
   $("fleetStop").textContent=de?"Beenden ×":"Stop following ×";
@@ -317,6 +363,7 @@ function trackFleet(dt){
   const second=Math.floor(state.t);
   if(fleetWatch.second!==second){
     fleetWatch.second=second;
+    jobButton(fleetWatch);
     const status=Dispatch.status(fleetWatch.unit);
     if($("fleetTask").textContent!==status)$("fleetTask").textContent=status;
   }
@@ -341,7 +388,21 @@ function trackFleet(dt){
     const delta=((w.heading+(w.mode===2?90:0)-map.getBearing()+540)%360+360)%360-180;
     if(Math.abs(delta)>.05)view.bearing=map.getBearing()+delta*Math.min(1,dt*6);
   }
-  const center=fleetCentre(T.G,x,y);
+  let fx=x,fy=y;
+  if(w.mode===4&&c.crew&&c.parked){
+    [fx,fy]=c.crew;
+    const angleKey=c.leg+"-"+SURVEY.stats.loaded;
+    if(w.crewAngle!==angleKey&&(!w.crewAngle||!SURVEY.pending)){
+      w.crewAngle=angleKey;
+      Object.assign(view,fleetView(T.G,fx,fy,a,z,w.k));
+    }
+  }
+  if(w.mode===4&&w.crewAngle&&!c.parked){
+    w.mode=0;w.crewAngle=null;fleetLabels();
+    map.easeTo({center:fleetCentre(T.G,x,y),...fleetView(T.G,x,y,a,z),zoom:20.55,duration:450});
+    return;
+  }
+  const center=fleetCentre(T.G,fx,fy);
   if(!Object.keys(view).length&&map.getCenter().distanceTo(center)<.02)return;
   map.jumpTo({center,...view});
 }

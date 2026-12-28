@@ -61,7 +61,15 @@ function yieldCorner(c,m){
   const a=c.box,b=m.box;
   if(Math.abs(a.u*b.u+a.v*b.v)>.83||(!c.clearing&&!m.clearing))return;
   if(c.back>0||m.back>0||c.giveTime>0||m.giveTime>0)return;
-  const candidates=[c,m].filter(q=>!q.unit&&!urgentCar(q)&&!q.parked);
+  // A vehicle already on the receiving lane must finish its turn.
+  // Reversing it towards the approaching vehicle just repeats the jam.
+  const behind=(q,r)=>{
+    if(q.ln===r.ln)return q.dir===r.dir&&(r.s-q.s)*q.dir>0;
+    const out=nextStreet(q);
+    return out?.ln===r.ln&&out.dir===r.dir;
+  };
+  const followers=behind(c,m)?[c]:behind(m,c)?[m]:[c,m];
+  const candidates=followers.filter(q=>!urgentCar(q)&&!q.parked&&!(q.stopGap<5));
   const remaining=q=>q.dir>0?q.ln.len-q.s:q.s;
   candidates.sort((x,y)=>remaining(y)-remaining(x));
   for(const q of candidates){
@@ -73,22 +81,64 @@ function yieldCorner(c,m){
     return;
   }
 }
-function trafficExitFree(T,c,q){
-  // Test the swept turn, including the rear of a truck, against waiting
-  // vehicles from other approaches before committing to the crossing.
+// Reserve short connectors (split carriageways, tram islands, offset
+// junctions) as one movement. Waiting inside one would block both crossings.
+function crossingPath(T,req,q){
+  const c=req.c;
+  if(!q)return;
+  const budget=Math.min(22,req.radius+14);
+  let length=0;
+  while(q&&q.ln.len<=14&&length+q.ln.len<=budget&&(req.chain?.length||0)<5){
+    const choices=T.links.choices(q.ln,q.dir);
+    const next=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
+    if(!next||next.ln===c.ln)break;
+    length+=q.ln.len;
+    if(choices.length>1||q.ln.junction?.[q.dir]||next.dot<.86){
+      const p=q.dir>0?q.ln.pts.at(-1):q.ln.pts[0];
+      const radius=Math.min(9,Math.max(4,...choices.map(v=>v.ln.hw+1)));
+      (req.chain??=[]).push({x:p[0],y:p[1],z:p[2],radius,from:q,to:next});
+      req.extend=length+Math.max(0,radius-req.radius);
+    }
+    q=next;
+  }
+}
+function crosses(a,b){
+  const nearby=(p,q)=>Math.abs(p.z-q.z)<1.65&&Math.hypot(p.x-q.x,p.y-q.y)<Math.max(p.radius,q.radius)+1;
+  if(nearby(a,b)){
+    // Opposing through lanes can proceed together when both swept
+    // footprints stay on separate lines all the way through the node.
+    if(a.through&&b.through&&!a.chain&&!b.chain){
+      const u=a.through,v=b.through;
+      if(u.u*v.u+u.v*v.v<-.998&&Math.abs((u.x-v.x)*u.v-(u.y-v.y)*u.u)>u.w+v.w+.9)return false;
+    }
+    return true;
+  }
+  if(a.chain)for(const p of a.chain){
+    if(nearby(p,b))return true;
+    if(b.chain)for(const q of b.chain)if(nearby(p,q))return true;
+  }
+  if(b.chain)for(const q of b.chain)if(nearby(a,q))return true;
+  return false;
+}
+function turnFree(c,from,to){
+  const curve=junctionCurve(from,to);
+  for(let i=0;i<=6;i++){
+    const b=vehicleBox(c,curvePose(curve,i/6));
+    if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))return false;
+  }
+  return true;
+}
+function trafficExitFree(T,c,q,req){
   const left=c.dir>0?c.ln.len-c.s:c.s;
   if(left<17&&q){
-    const curve=junctionCurve(c,q);
-    for(let i=0;i<=6;i++){
-      const b=vehicleBox(c,curvePose(curve,i/6));
-      if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))return false;
-    }
+    if(!turnFree(c,c,q))return false;
+    if(req.chain)for(const item of req.chain)if(!turnFree(c,item.from,item.to))return false;
   }
   // Look beyond short centreline fragments for enough room for the entire
   // vehicle, even when the next junction is just a few metres away.
   let distance=0;
-  const needed=8+2*c.body.l;
-  for(let i=0;q&&i<6&&distance<needed;i++){
+  const needed=Math.max(8+2*c.body.l,req.hold+c.body.l+2.2)+(req.extend||0);
+  for(let i=0;q&&i<10&&distance<needed;i++){
     for(const m of q.ln.flow[q.dir]){
       if(m===c||m.pending||rescuePass(c,m))continue;
       const gap=distance+(q.dir>0?m.s:q.ln.len-m.s)-m.body.l;
@@ -238,7 +288,8 @@ function planStreetTraffic(T){
       reserveSpace(c,b);c.pending=false;c.go=urgentCar(c)?1:0;
     }
     if(c.stopGap<14)c.targetShift=Dispatch.pullOver(c,c.unit);
-    if(c.parked||c.back>0||c.giveTime>0)continue;
+    if(c.parked){c.clearing=0;c.blockedTime=0;continue}
+    if(c.back>0||c.giveTime>0)continue;
     if(urgentCar(c))urgent.push(c);
     if(c.clearing>0){
       if(!(c.blockedTime>2)||c.crossing&&Math.hypot(c.box.x-c.crossing.x,c.box.y-c.crossing.y)<c.crossing.radius)active.push({...c.crossing,responder:urgentCar(c)});
@@ -261,15 +312,26 @@ function planStreetTraffic(T){
   for(const req of candidates){
     const {c,left,x,y,z,hold}=req,b=c.box;
     req.responder=urgentCar(c);
-    const conflict=active.some(r=>(!c.escape||r.responder)&&Math.abs(r.z-z)<1.65&&Math.hypot(r.x-x,r.y-y)<Math.max(r.radius,req.radius)+1);
+    const q=nextStreet(c);
+    if(left<hold+6||req.responder){
+      crossingPath(T,req,q);
+      if(q?.dot>.998&&Math.abs(q.lane-c.lane)<.3){
+        const p=lanePose(q.ln,q.dir,q.lane,q.dir>0?0:q.ln.len);
+        if(Math.cos(p[2])*b.u+Math.sin(p[2])*b.v>.998&&Math.abs((p[0]-b.x)*b.v-(p[1]-b.y)*b.u)<.35)
+          req.through={x:p[0],y:p[1],u:b.u,v:b.v,w:b.w};
+      }
+    }
+    const conflict=active.some(r=>(!c.escape||r.responder)&&crosses(req,r));
     const inside=left<hold-.5;
     const red=!urgentCar(c)&&signalLimit(b.x,b.y,b.u,b.v,c.v*(c.go??1))<left;
-    if(!inside&&(conflict||red||!trafficExitFree(T,c,nextStreet(c)))){
+    if(!inside&&(conflict||red||!trafficExitFree(T,c,q,req))){
       c.gate=Math.max(0,left-hold);
       continue;
     }
     if(left<hold+1.5){
-      c.clearing=left+hold;c.crossing={x,y,z,radius:req.radius};
+      c.clearing=left+hold+(req.extend||0);
+      c.crossing={x,y,z,radius:req.radius,through:req.through,
+        chain:req.chain?.map(({x,y,z,radius})=>({x,y,z,radius}))};
       active.push(req);
     }else if(!(c.blockedTime>2)&&(urgentCar(c)||left<hold+5))active.push(req);
   }

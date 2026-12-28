@@ -68,7 +68,7 @@ const Dispatch={
       const task=u.k===2?(de?"Tonnen leeren":"Collecting waste"):(de?"Paketzustellung":"Delivering parcels");
       label=(left?task:(de?"Nächster Halt":"Next stop"))+" "+(j+1)+"/"+total+" · "+u.zone;
     }
-    return label+(left?" · "+Math.ceil(left)+" s":"");
+    return label+(left?" · "+Math.ceil(left)+"\u00a0s":"");
   },
   // Local traffic can delay arrival. Once parked, let the replay clock
   // advance through the dwell without overwriting it with lane distance.

@@ -6,6 +6,8 @@ import json, math, heapq, shapely
 from pathlib import Path
 from collections import defaultdict
 root=Path(__file__).resolve().parents[1]/'public'
+from service_doors import Frontages
+frontages=Frontages(root)
 kx,ky=111320*math.cos(math.radians(51.34)),110540
 boundary=shapely.Polygon([(x*kx,y*ky) for x,y in json.loads((root.parent/'scripts/leipzig_boundary.json').read_text())]).buffer(-2)
 shapely.prepare(boundary)
@@ -142,11 +144,19 @@ for idx,(kind,name,osm,x,y,n) in enumerate(sites):
   else:
    candidates=sorted((i for i in range(home) if safe(i)),key=lambda i:math.dist(centre(i),edges[dst][2])+(350 if edges[route[i]][7] in ('primary','secondary') else 0))
    for i in candidates:
-    if all(math.dist(centre(i),centre(j))>70 for j,_ in jobs):
-     jobs.append([i,16 if kind==2 else 32+i%19])
+    if all(math.dist(centre(i),centre(j))>70 for j,*_ in jobs):
+     if kind==2:jobs.append([i,16])
+     else:
+      key,sign,*_=edges[route[i]]
+      shape=shapely.LineString(shapes[key][::sign])
+      mid=shape.length/2
+      angle=direction(*(shape.interpolate(mid+t).coords[0] for t in (-.2,.2)))
+      door=frontages.door(*centre(i),angle,edges[route[i]][9])
+      if not door:continue
+      jobs.append([i,36+i%15,door])
     if len(jobs)==(10 if kind==2 else 6):break
    jobs.sort()
-   assert len(jobs)>=3
+   assert len(jobs)==(10 if kind==2 else 6),(name,t,len(jobs))
   jobs.append([home,90 if kind<2 else 120])
   counts[kind]+=1
   units.append([idx,t,counts[kind],[used.setdefault(r,len(used)) for r in route],jobs,hospital])

@@ -66,6 +66,33 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    T.cars=[a,b];
    for(let i=0;i<50;i++)step(.1);
    const released=a.ln===east;
+   // A blocked exit beyond two consecutive tram islands. Neither island
+   // has room to store a queue. The side street must be able to clear.
+   const links=T.links;
+   const approach=lane(-100,0,0,0),island=lane(0,0,12,0),split=lane(12,0,19,0),out=lane(19,0,200,0);
+   const side=lane(19,-100,19,0),crossRoad=lane(19,0,19,200);
+   const opposite=lane(100,50,0,50),reverse=lane(0,50,-100,50);
+   const forward=lane(-100,50,0,50),straight=lane(0,50,100,50);
+   const routes=new Map([[approach,island],[island,split],[split,out],[side,crossRoad],[opposite,reverse],[forward,straight]]);
+   T.links={next(ln){return routes.has(ln)?{ln:routes.get(ln),dir:1,lane:1.6,dot:1}:null},
+     choices(ln){return this.next(ln)?[this.next(ln)]:[]}};
+   const van=car(approach,78,3),tailCar=car(out,6),sideLead=car(side,79);
+   tailCar.go=0;
+   T.cars=[van,tailCar,sideLead];
+   for(let j=0;j<50;j++){planStreetTraffic(T);moveStreetCar(van,.1);moveStreetCar(sideLead,.1)}
+   const waited=van.ln===approach&&van.s<93&&sideLead.ln===crossRoad;
+   out.flow[1]=[];T.cars=[van];
+   let reserved=false,stoppedInside=false;
+   for(let j=0;j<95;j++){
+     step(.1);
+     if(van.crossing?.chain?.length===2)reserved=true;
+     if((van.ln===island||van.ln===split)&&van.go===0)stoppedInside=true;
+   }
+   const linked=waited&&reserved&&!stoppedInside&&van.ln===out;
+   const pair=[car(opposite,92),car(forward,92)];
+   T.cars=pair;planStreetTraffic(T);
+   const parallel=pair.every(c=>c.clearing>0);
+   T.links=links;
    // Two overlapping turn reservations on a streamed, unsignalled junction.
    for(const ln of [west,south,east,north])ln.flow[1]=[];
    // An oblique side street merges into the through road.
@@ -150,11 +177,11 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    TBOX.clear();
    for(let j=0;j<30;j++)step(.1);
    const resumed=waiting.s>75;
-   return {backed,drained,positions,unlock,resumed,frozen,cleared,jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
+   return {linked,parallel,backed,drained,positions,unlock,resumed,frozen,cleared,jams:JSON.stringify(jams),escaped,passes,bypass,moved,avoidsRail,avoidsTram,avoidsMedian,active,longest,bumps,passed,stuck,yields,metrics,ms,blocked,released,rescue};
  });
  console.log(report,errors.slice(0,2));
  assert.deepEqual(errors,[]);
- assert(report.backed&&report.drained&&report.unlock&&report.resumed&&report.frozen<30&&report.cleared&&report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
+ assert(report.linked&&report.parallel&&report.backed&&report.drained&&report.unlock&&report.resumed&&report.frozen<30&&report.cleared&&report.escaped&&report.bypass&&report.moved&&report.avoidsRail&&report.avoidsTram&&report.avoidsMedian);
  assert(report.bumps===0&&report.blocked&&report.released&&report.active>10&&report.passed>0);
  assert(report.rescue.every(r=>r.min>0&&r.side>.4&&r.passed&&r.stopped));
  }finally{await browser.close()}
