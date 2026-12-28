@@ -702,7 +702,7 @@ function cityStreetFeatures(){
     d.l.forEach(([cls,sf,w,fl,q],i)=>{
       const points=deltas(q,...d.o),up=!!(fl&2);
       if(points.length<2)return;
-      let start=0,first=points[0];
+      let start=0,first=points[0],part=0;
       // Split only the traffic centreline. The surveyed road plan is continuous.
       for(const end of [...(edits[i]||[]),points.length-1]){
         const j=Math.floor(end),a=points[j],b=points[j+1]||a;
@@ -710,7 +710,7 @@ function cityStreetFeatures(){
         const ln=[first,...points.slice(Math.floor(start)+1,Math.ceil(end)),last];
         const m=ln[ln.length>>1],k=Math.floor(m[0]*C_KX/C_CHUNK)+","+Math.floor(m[1]*C_KY/C_CHUNK);
         const seam=seams.get(i);
-        const e={ln,cls,kind:cls==="path"?"path":"road",oneway:!!(fl&1),w,bridge:up,sf,done:!up,sides:fl>>2&3,
+        const e={uid:f+":"+i+":"+part++,ln,cls,kind:cls==="path"?"path":"road",oneway:!!(fl&1),w,bridge:up,sf,done:!up,sides:fl>>2&3,
           seam:seam&&(seam[0]===0?start===0:end===points.length-1)?seam:null};
         R.add(k,f+","+i+","+start,e);segAdd(S,e);reach(ln,k);
         start=end;first=last;
@@ -1508,7 +1508,7 @@ function unshiftedCarPose(c){
   const done=c.dir>0?c.s:c.ln.len-c.s,left=c.ln.len-done;
   if(c.entry&&done<c.entry.span)return curvePose(c.entry,.5+.5*done/c.entry.span);
   if(left<8){
-    const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+    const q=nextStreet(c);
     if(q){
       const curve=c.exit||(c.exit=junctionCurve(c,q));
       if(left<curve.span)return curvePose(curve,.5-.5*left/curve.span);
@@ -1519,8 +1519,9 @@ function unshiftedCarPose(c){
 function advanceLane(c,recycle=false){
   const left=c.dir>0?c.ln.len-c.s:c.s;
   if(left>=0&&!recycle)return;
-  const q=recycle?null:CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+  const q=recycle?null:nextStreet(c);
   c.entry=q?(c.exit||junctionCurve(c,q)):null;c.exit=null;
+  if(!q&&c.unit){c.retired=true;return}
   if(!q){
     // End of loaded network. Recycle from the original approach.
     Object.assign(c,c.origin);
@@ -1549,25 +1550,18 @@ function refreshTraffic(G){
   T.guides=guideGrid(chunks);
   const old=new Map();
   if(T.G===G)for(const c of T.cars){
+    if(c.unit)continue;
     if(!old.has(c.origin.ln.r))old.set(c.origin.ln.r,[]);
     old.get(c.origin.ln.r)[c.slot]=c;
   }
   if(T.links)for(const ln of T.links.active.values()){ln.next=null;ln.flow=null;}
   T.links=streetLinks(chunks,G);
-  // A followed car may drive out of its original spawning chunk. Carry it
-  // with the active lane, even when the phone traffic budget fills up.
-  const pinned=fleetWatch&&T.G===G&&T.cars.find(c=>c.watchId===fleetWatch.id);
-  if(pinned&&T.links.active.has(pinned.ln.r)){
-    const ln=T.links.active.get(pinned.ln.r);
-    cars.push({...pinned,ln,exit:null,outside:false});
-  }
   for (const ch of chunks) for (const ln of ch.extra){
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
     const n = ln.len<18?0:Math.floor(ln.len*(LANE_DENS[ln.cls] || 0)+hash2(seed,7,23)*.75);
     for (let i = 0; i < n && cars.length < capC; i++){
       const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1), lane = freeLane(ln, dir, G); if (lane === null) continue;       // this lane belongs to the tram
       const origin={ln,dir,lane}, prior=old.get(ln.r)?.[i];
-      if(prior&&prior===pinned&&cars[0]?.watchId===pinned.watchId)continue;
       const current=prior && T.links.active.get(prior.ln.r);
       if(current){
         cars.push({...prior,ln:current,origin,exit:null});
@@ -1625,8 +1619,7 @@ function refreshTraffic(G){
   T.parked = parked; T.lamps = lamps; NIGHT.fixtures(G,T); T.masts = masts; T.fresh = true;
   // cars of the same lane, so that they keep their distance
   for(const c of cars){ c.mates=c.ln.flow[c.dir]; c.mates.push(c); }
-  assignFleet(cars);
-  T.cars = cars; T.peds = peds; T.G = G;
+  T.cars = cars; T.peds = peds; T.G = G; Dispatch.sync(T,true);
 }
 const isStreet = r => isRoad(r) || isTrack(r);
 // the stretches of a pavement (side 1/-1) or path (0) that lie on no road and no track: [from, to] in metres along the street
@@ -1718,7 +1711,7 @@ function driveCar(c, dt){                                 // returns false while
   }
   for(const m of c.mates)follow(m,(m.s-c.s)*c.dir);
   if(remaining<40){
-    const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+    const q=nextStreet(c);
     if(q){
       for(const m of q.ln.flow[q.dir])follow(m,remaining+(q.dir>0?m.s:q.ln.len-m.s));
       const target=q.dot<.84?(emergency?7:4.8):(LANE_SPEED[q.ln.cls]||8)*(emergency?1.65:1);
@@ -1824,15 +1817,18 @@ const cityStreetsLayer = {
       T.cx = -gx/k; T.cy = -gy/k;
       if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
       const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
+      Dispatch.sync(T);
+      const fleetNow=Dispatch.clock();
       trafficBoxes(G, T);
       planStreetTraffic(T);
       drawSignals(this,T,put,gx,gy,k,z>=16);
       for (const c of T.cars){
         // Offscreen traffic keeps moving at a lower simulation frequency.
         c.elapsed=(c.elapsed||0)+dt*moving;
-        if(phone&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
+        if(phone&&!c.unit&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
         const clear=moveStreetCar(c,Math.min(.25,c.elapsed));
         c.elapsed=0;
+        if(c.unit&&!c.retired&&!c.pending&&moving&&state.speed===1)Dispatch.record(c,fleetNow);
         const [x,y,a,zz]=streetCarPose(c);
         if (!clear) continue;
         const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,14,zz); if(c.outside)continue;

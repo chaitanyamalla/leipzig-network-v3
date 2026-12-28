@@ -270,24 +270,25 @@
   }
   function findService(k){
     close();
-    if(spotFleet(k))return;
-    map.easeTo({...CAMERAS.ring,duration:600});
-    map.once("moveend",()=>{
-      let tries=0;
-      const timer=setInterval(()=>{
-        if(map.isMoving()||spotFleet(k))clearInterval(timer);
-        else if(++tries===20){
-          clearInterval(timer);
-          exToast(tr("No vehicle nearby. Try another area.","Kein Fahrzeug in der Nähe. Versuche ein anderes Gebiet."));
-        }
-      },250);
-    });
+    if(!spotFleet(k))fleetData.then(()=>{if(!spotFleet(k))exToast(tr("Fleet data unavailable","Flottendaten nicht verfügbar"))});
   }
+  function fleetDirectory(){
+    actions.length=0;
+    const body=$("body3");
+    body.innerHTML='<div class="actions3">'+btn(tr("‹ Explore","‹ Entdecken"),render)+'</div>'+
+      '<h3>'+tr("City fleet","Stadtflotte")+' · '+Dispatch.units.length+'</h3><p>'+
+      tr("Simulated trips from mapped bases. Pick a vehicle to follow it across Leipzig.","Simulierte Fahrten ab kartierten Standorten. Wähle ein Fahrzeug und folge ihm durch Leipzig.")+'</p>'+
+      FLEET.map((f,k)=>'<h3>'+tr(...f.name)+'</h3>'+Dispatch.units.filter(u=>u.k===k).map(u=>
+        btn('<strong>'+u.id+'</strong><span>'+esc(u.name)+'<br><small>↔ '+esc(u.zone)+'</small></span> ›',()=>{close();followUnit(u)},"station3 fleetRow")).join("")).join("");
+    pane.scrollTop=0;
+  }
+  window.addEventListener("fleetready",()=>{if(page===2&&$("fleetFinder"))render()});
   function discover(){
     $("body3").innerHTML='<div class="actions3">'+btn(tr("Walk here","Zu Fuß"),()=>{close();startExplore("walk")})+btn(tr("Drive here","Auto fahren"),()=>{close();startExplore("car")})+'</div>'+
       '<button id="openAtlas" '+bind(directory)+(ARCH.places.length?'':' disabled')+'>'+tr("Landmarks & historic buildings","Sehenswürdigkeiten & Baudenkmäler")+' ›</button>'+
       '<h3>'+tr("Spot a vehicle","Fahrzeug finden")+'</h3><div class="places3" id="fleetFinder">'+
       FLEET.map((f,k)=>btn(tr(...f.name),()=>findService(k))).join("")+'</div>'+
+      (Dispatch.loaded?'<button id="allFleet" '+bind(fleetDirectory)+'>'+tr("City fleet","Stadtflotte")+' · '+Dispatch.units.length+' ›</button>':'')+
       views(tr("Tracks & crossings","Gleise & Brücken"),["nord","leutzsch","mdr","zeppelin","portal","region"])+
       views("Weiße Elster & Karl-Heine-Kanal",["canal","elster","viaduct","bogen"])+
       views("Völkerschlachtdenkmal",["monument","terrace"])+

@@ -79,7 +79,7 @@ function trafficExitFree(T,c,q){
     for(let d=2;d<Math.min(q.ln.len,needed-distance);d+=3)
       if(boxHit(p[0]+ux*d,p[1]+uy*d,1.6,c.body.w,true))return false;
     distance+=q.ln.len;
-    if(distance<needed)q=T.links.next(q.ln,q.dir,c.seed);
+    if(distance<needed)q=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
   }
   return true;
 }
@@ -208,6 +208,7 @@ function planStreetTraffic(T){
     reserveSpace(c,b);
   }
   for(const c of T.cars){
+    if(c.retired)continue;
     if(c.pending){
       const b=vehicleBox(c,streetCarPose(c));
       if(occupiedSpace(c,b))continue;
@@ -238,7 +239,7 @@ function planStreetTraffic(T){
     const conflict=active.some(r=>(!c.escape||r.responder)&&Math.abs(r.z-z)<1.65&&Math.hypot(r.x-x,r.y-y)<Math.max(r.radius,req.radius)+1);
     const inside=left<hold-.5;
     const red=!urgentCar(c)&&signalLimit(b.x,b.y,b.u,b.v,c.v*(c.go??1))<left;
-    if(!inside&&(conflict||red||!trafficExitFree(T,c,T.links.next(c.ln,c.dir,c.seed)))){
+    if(!inside&&(conflict||red||!trafficExitFree(T,c,nextStreet(c)))){
       c.gate=Math.max(0,left-hold);
       continue;
     }
@@ -271,7 +272,7 @@ function moveStreetCar(c,dt){
     c.s=oldS+c.dir*travel*i/steps;c.shift=oldShift+(target-oldShift)*i/steps;
     const left=c.dir>0?c.ln.len-c.s:c.s;
     if(left<0){
-      const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+      const q=nextStreet(c);
       if(!q){
         advanceLane(c);c.escape=0;c.blockedTime=0;c.pending=true;c.shift=0;c.clearing=0;c.queueTime=0;
         return false;

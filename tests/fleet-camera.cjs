@@ -10,7 +10,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.waitForFunction(()=>replayReady&&CITYLOOK.traffic.cars.length>100&&cityStreetsLayer.fleet);
  await p.waitForTimeout(1700);
  await p.evaluate(()=>{stopLive();state.playing=false;spotFleet(0)});
- await p.waitForTimeout(1100);
+ await p.waitForFunction(()=>fleetWatch?.unit.local&&!map.isMoving()&&cityStreetsLayer.fleet[0].mesh.count>0);await p.waitForTimeout(550);
  await p.locator('#fleetStop').click();
  await p.mouse.click(570,370);
  await p.waitForFunction(()=>fleetWatch?.k===0);

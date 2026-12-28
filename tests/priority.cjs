@@ -16,14 +16,15 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
      for(const c of T.cars)moveStreetCar(c,dt);
    }
    const jams=[];let passes=0,longest=0,bumps=0,stuck=0,active=0,passed=0,yields=0;
-   const urgent=T.cars.filter(urgentCar),metrics=urgent.map(c=>[c.fleet,0,0]);
+   const urgent=Dispatch.units.filter(u=>u.k<2),metrics=urgent.map(u=>[u.id,0,0]);
    // Advance road traffic without freezing a timetable vehicle in its path.
    TBOX.clear();
    const start=performance.now();
    let frozen=0;
    for(let j=0;j<1200;j++){
-     state.t+=.1;step(.1);
-     urgent.forEach((c,i)=>{if(!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++;c.slow=c.go*c.v<1?(c.slow||0)+1:0;frozen=Math.max(frozen,c.slow)}});
+     state.t+=.1;Dispatch.sync(T);step(.1);
+     for(const c of T.cars)if(c.unit&&!c.pending&&!c.retired)Dispatch.record(c,Dispatch.clock());
+     urgent.forEach((u,i)=>{const c=u.local;if(c&&!c.pending){metrics[i][1]+=c.go*c.v*.1;if(c.go<.02)metrics[i][2]++;c.slow=c.go*c.v<1?(c.slow||0)+1:0;frozen=Math.max(frozen,c.slow)}});
      for(const c of T.cars){
        if(c.pending)continue;
        if(j===1199)active++;

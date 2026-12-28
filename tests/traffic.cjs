@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const report=await p.evaluate(()=>{
     const T=CITYLOOK.traffic, lengths=[];
     let joined=0,bad=0,maxJump=0,turns=0;
-    for(const c of T.cars){
+    for(const c of T.cars){if(c.unit)continue;
       let {ln,dir,lane}=c, length=ln.len;
       const seen=new Set([ln]);
       while(seen.size<30){
@@ -30,7 +30,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
       if(seen.size>1)joined++;
       lengths.push(length);
     }
-    const sample=T.cars.find(c=>T.links.next(c.ln,c.dir));
+    const sample=T.cars.find(c=>!c.unit&&T.links.next(c.ln,c.dir));
     const q=T.links.next(sample.ln,sample.dir,sample.seed);
     const probe={...sample,mates:[],s:sample.dir>0?sample.ln.len+.25:-.25};
     advanceLane(probe);
