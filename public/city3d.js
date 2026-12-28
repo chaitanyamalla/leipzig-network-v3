@@ -1270,7 +1270,7 @@ function cityGrade(L){
   const dusk = atm.golden*(1 - (atm.wet || 0)), night = atm.night;
   // Blend V2 daylight into the existing V3 night palette.
   const day=atm.day;
-  L.amb.intensity *= (.55+.11*day)*(1+(.15+.55*day)*dusk+.45*night);
+  L.amb.intensity *= (.55+.14*day)*(1+.18*dusk+.45*night);
   L.sun.intensity *= (.90-.10*day)*(1+(.15+.20*day)*dusk);
   const p=L.sun.position, xy=Math.hypot(p.x,p.y)||1;
   p.z=Math.max(p.z,xy*(.85+.25*day-(.42-.07*day)*atm.golden));
@@ -1566,7 +1566,7 @@ const cityStreetsLayer = {
     if(!showT)drawSignals(this,T,null,0,0,0,false);
     const still = showT && z >= 15.9;
     for (const M of [...this.parkM, this.lampM, this.mastM]) M.visible = still;
-    this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.42*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
+    this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.55*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
     this.carM.forEach((M, i) => sendInstances(M, nc[i]));
     this.pedM.forEach((M, i) => sendInstances(M, np[i], M.geometry.attributes.pz));
     this.renderer.resetState(); this.renderer.clearStencil();

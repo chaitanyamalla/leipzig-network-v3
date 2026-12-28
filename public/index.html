@@ -319,6 +319,7 @@
   svg.ic{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
   #haze{position:absolute;inset:0;pointer-events:none;opacity:0;
     background:linear-gradient(to bottom,rgba(222,234,243,.85) 0%,rgba(226,236,243,.42) 10%,rgba(232,238,242,.12) 24%,transparent 36%)}
+  body.clear-day #haze{background:linear-gradient(to bottom,rgba(164,211,250,.32),transparent 21%)}
   body.night #haze{background:linear-gradient(to bottom,rgba(24,34,64,.85) 0%,rgba(24,34,64,.4) 12%,transparent 34%)}
   /* phones: plain panels. Blurring the moving picture behind every panel costs the graphics chip a lot */
   @media (max-width:900px),(pointer:coarse){ body.glass{--g-blur:none;--g-bg:rgba(255,255,255,.95)} body.glass.night{--g-bg:rgba(19,26,42,.94)} .panel,#exPad{backdrop-filter:none!important;-webkit-backdrop-filter:none!important} }
@@ -2678,7 +2679,7 @@ function inCity(lon, lat){
 
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
 const WEATHERS = ["sun", "rain", "snow"];
-state.weather = "sun"; state.light = "gold"; state.opts.shadows = true; state.opts.dark = false;
+state.weather = "sun"; state.light = "day"; state.opts.shadows = true; state.opts.dark = false;
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
 const smoothstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
@@ -2708,7 +2709,8 @@ function setPaint(layer, prop, val){
   map.setPaintProperty(layer, prop, val);
 }
 function updateAtmosphere(){
-  const sp = state.light === "gold" ? {alt:9.5,az:239} : state.light === "day" ? {alt:35, az:195} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
+  document.body.classList.toggle("clear-day",state.weather==="sun"&&state.light==="day");
+  const sp = state.light === "gold" ? {alt:9.5,az:239} : state.light === "day" ? {alt:56, az:158} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
   const wet = state.weather === "rain" ? 1 : 0, snow = state.weather === "snow" ? 1 : 0;
   const alt = sp.alt, rad = Math.PI/180;
   const day = smoothstep(-7, 4, alt), night = 1 - day;
@@ -2717,10 +2719,10 @@ function updateAtmosphere(){
   Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, snow, k,
     shadow: state.opts.shadows && wet === 0 && !snow ? smoothstep(1, 7, alt) : 0,
     sx: -Math.sin(sp.az*rad)*k, sy: Math.cos(sp.az*rad)*k,
-    lightsOn: night > 0.45 || wet > 0.9 || state.opts.dark, windows: Math.max(smoothstep(0.3, 0.8, night), state.opts.dark ? 0.6 : 0)});
+    lightsOn: alt < 11 || wet > 0.9 || state.opts.dark, windows: Math.max(1-smoothstep(-5,12,alt), state.opts.dark ? 0.6 : 0)});
   const r3 = v => Math.round(v*1000)/1000;
   const dark = state.opts.dark;          // dark map: no time-of-day tint on top of it
-  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.58*night));
+  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.49*night));
   setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.125*golden*(1 - wet)));
   // rain: a darker grey veil; snow: a white veil over the land (snow cover)
   setPaint("tint-weather", "fill-color", snow ? "#eef3f8" : "#3f4a58");
@@ -2764,13 +2766,14 @@ function updateAtmosphere(){
 }
 function applyAtmosphereToScene(L){
   const night = atm.night, sunUp = smoothstep(-2, 4, atm.alt), rad = Math.PI/180;
-  L.amb.intensity = 0.42 + 0.48*atm.day*(1 - 0.35*atm.wet) + 0.08*(atm.snow || 0);
+  L.amb.intensity = 0.54 + 0.36*atm.day*(1 - 0.35*atm.wet) + 0.08*(atm.snow || 0);
   L.amb.color.setRGB(...mixRGB([1,1,1], [0.66,0.72,0.88], night));
-  L.sun.intensity = 0.8*sunUp*(1 - 0.75*atm.wet)*(1 - 0.6*(atm.snow || 0));
-  L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
+  const clearSun=smoothstep(12,45,atm.alt)*(1-atm.wet)*(1-(atm.snow||0));
+  L.sun.intensity = (0.8+.27*clearSun)*sunUp*(1 - 0.75*atm.wet)*(1 - 0.6*(atm.snow || 0));
+  L.sun.color.setRGB(...mixRGB([1,.985,.945], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
-  L.shadowMat.opacity = 0.22*atm.shadow;
+  L.shadowMat.opacity = (.22+.065*clearSun)*atm.shadow;
   const w = atm.windows*0.85;
   L.glowMat.opacity = w;
   if (L.glowMatSb){
@@ -3314,7 +3317,7 @@ function drawWeather(ts, dt){
     const ctr = map.getCenter(), p0 = map.project(ctr), p1 = map.project([ctr.lng + 1000/(111320*0.625), ctr.lat]);
     const pxPerM = Math.hypot(p1.x - p0.x, p1.y - p0.y)/1000, squash = Math.max(0.35, Math.cos(map.getPitch()*Math.PI/180));
     // cloud shade belongs to the big picture: it fades out as you zoom in
-    const a = (state.weather === "rain" ? 0.16 : 0.05) * clamp((15.5 - map.getZoom())/2.5, 0, 1);
+    const a = (state.weather === "rain" ? 0.16 : state.weather === "sun" ? 0 : 0.05) * clamp((15.5 - map.getZoom())/2.5, 0, 1);
     if (a > 0.005) for (const cl of wx.clouds){
       cl.lon += drift; if (cl.lon > 12.64) cl.lon = 12.18;
       const p = map.project([cl.lon, cl.lat]), r = cl.r*pxPerM;
