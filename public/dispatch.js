@@ -7,6 +7,16 @@ const Dispatch={
     this.lines=data.lines;
     this.units=data.units.map(([base,zone,num,route,jobs,hospital],index)=>{
       const [k,name,osm,lon,lat]=data.sites[base];
+      // Budget each stop once, including time to lift the stretcher or set down a box.
+      // Keep depot layovers unchanged and use the same clock for distant units.
+      jobs=jobs.map(([i,d,door],n)=>{
+        if(n===jobs.length-1)return [i,d];
+        if(k===0)return [i,10];
+        if(!door)return [i,d];
+        const [lon,lat]=this.point(data.lines[route[i]],.5);
+        const metres=Math.hypot(door[0]-lon*C_KX,door[1]-lat*C_KY);
+        return [i,Math.max(7,4+2*(metres-3)/1.65),door];
+      });
       const stops=new Map(jobs),last=jobs.at(-2)[0];
       const times=new Float64Array(route.length+1);
       for(let j=0;j<route.length;j++){
@@ -94,7 +104,9 @@ const Dispatch={
   },
   location(u,t=this.clock()){
     const {i,f}=this.sample(u,t);
-    const [,,lng,lat,len,,shape]=this.lines[u.route[i]];
+    return this.point(this.lines[u.route[i]],f);
+  },
+  point([,,lng,lat,len,,shape],f){
     let x=0,y=0,left=f*len;
     for(let n=0;n<shape.length;n+=2){
       const dx=shape[n]/10-x,dy=shape[n+1]/10-y,d=Math.hypot(dx,dy);

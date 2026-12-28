@@ -106,10 +106,19 @@ function prepareCrews(L,inst){
       oval(k===0?0x37aee5:k<3?boot:skin,hx,hy,hz,.14,.111,.135);
     }
   }
-  function ambulance(t,drop,curb){
+  // Short acceleration ramps, then a steady pace measured in metres per second.
+  function stride(f){
+    return f<.1?f*f/.18:f>.9?1-(1-f)*(1-f)/.18:(f-.05)/.9;
+  }
+  function ambulance(seconds,drop,curb){
     // Pickup and handover traverse the same path in opposite directions.
-    const f=drop?t:1-t;
-    const out=ease(f,.04,.32),away=ease(f,.32,.78);
+    const distance=Math.hypot(1.9,curb+.65);
+    const travel=distance/1.45+.32;
+    const time=drop?seconds:10-seconds;
+    const start=drop?.45:10-2.8-travel-1.6;
+    const moving=ramp(time,start,start+2.8+travel);
+    const out=stride(ramp(time,start,start+2.8)),away=stride(ramp(time,start+2.8,start+2.8+travel));
+    const f=time<start+2.8?.04+.28*out:.32+.46*away+.22*ramp(time,start+2.8+travel,start+4.4+travel);
     const x=mix(-2.51,-4.88,out)-1.9*away,y=-.12-away*(curb+.65);
     // Fold the scissor legs at the scene, raise the cot together,
     // then retract the wheels against the ambulance loading deck.
@@ -140,7 +149,7 @@ function prepareCrews(L,inst){
       // The leading medic moves alongside the cot as it slides on board.
       const shift=s>0?1-ease(f,.29,.55):0;
       worker(0,px-shift*(1.44+.84*deck),py-shift*1.41,s<0?yaw:Math.PI+yaw-shift*1.55,
-        (drop?1:-1)*s*(2.37*out+away*5),Math.sin(Math.PI*ramp(f,.04,.79)),
+        (drop?1:-1)*s*(2.37*out+away*distance),Math.min(1,12*moving,12*(1-moving)),
         [.31,.265,.88+lift],low*.85,s>0);
     }
     place(-3.34,0,0);
@@ -239,7 +248,7 @@ function prepareCrews(L,inst){
     worker(2,-4.03,-1.69,Math.PI-.81,0,0,[.38,.22,1.22+.16*up],.13,true);
     return [-4.3,-1.32];
   }
-  function delivery(t,c,X,Y,a,door){
+  function delivery(seconds,duration,c,X,Y,a,door){
     // Ground coordinates preserve the facade position even when the van
     // uses a different lateral lane offset after a tile reload.
     const p=maplibregl.MercatorCoordinate.fromLngLat({lng:door[0]/C_KX,lat:door[1]/C_KY});
@@ -257,13 +266,16 @@ function prepareCrews(L,inst){
     block(0xc8b392,.386,.215,1.032,.17,.07,.045);
     block(silver,.735,.105,1.31,.158,.158,.24);
     block(0xa4a4a1,0,.28,.078,1.57,.52,.153);
-    // Short acceleration ramps keep the long part of a walk at a steady cadence.
-    const stride=f=>f<.1?f*f/.18:f>.9?1-(1-f)*(1-f)/.18:(f-.05)/.9;
+    const ex=x-1.14*sx,ey=y+1.14*cy;
+    const dist=Math.hypot(ex+1.03,ey+1.73),heading=Math.atan2(ey+1.73,ex+1.03);
+    // Use the actual parked position. Spare time is spent at the door.
+    const leg=Math.min((duration-2.6)/2,dist/1.72+.35);
+    const t=seconds<leg+.4?.035+.381*ramp(seconds,.4,.4+leg):
+      seconds>duration-leg-.4?.626+.341*ramp(seconds,duration-leg-.4,duration-.4):
+      .416+.21*ramp(seconds,leg+.4,duration-leg-.4);
     const out=stride(ramp(t,.035,.416)),back=stride(ramp(t,.626,.967)),u=out-back;
     const unload=ease(t,.44,.536),stand=ease(t,.54,.619);
-    const ex=x-1.14*sx,ey=y+1.14*cy;
     const px=mix(-1.03,ex,u),py=mix(-1.73,ey,u);
-    const dist=Math.hypot(ex+1.03,ey+1.73),heading=Math.atan2(ey+1.73,ex+1.03);
     const approach=angle-Math.PI/2;
     const turn=Math.atan2(Math.sin(approach-heading),Math.cos(approach-heading));
     const yaw=heading+turn*ease(t,.32,.412)+(Math.PI-turn)*ease(t,.585,.646);
@@ -290,13 +302,13 @@ function prepareCrews(L,inst){
       base.makeRotationZ(a).scale(scale.setScalar(k)).setPosition(X,Y,z*k);
       const kind=c.fleet;
       let target;
-      if(kind===0)target=ambulance(t,i===c.unit.last,curb);
+      if(kind===0)target=ambulance(elapsed,i===c.unit.last,curb);
       if(kind===1)target=engine(t,elapsed,curb);
       if(kind===2)target=waste(t,curb);
       if(kind>=3){
         const door=c.unit.jobs.find(j=>j[0]===i)?.[2];
         if(!door)return;
-        target=delivery(t,c,x,y,a,door);
+        target=delivery(elapsed,duration,c,x,y,a,door);
       }
       scenes++;
       if(focus){
