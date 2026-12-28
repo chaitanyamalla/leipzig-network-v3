@@ -1554,12 +1554,20 @@ function refreshTraffic(G){
   }
   if(T.links)for(const ln of T.links.active.values()){ln.next=null;ln.flow=null;}
   T.links=streetLinks(chunks,G);
+  // A followed car may drive out of its original spawning chunk. Carry it
+  // with the active lane, even when the phone traffic budget fills up.
+  const pinned=fleetWatch&&T.G===G&&T.cars.find(c=>c.watchId===fleetWatch.id);
+  if(pinned&&T.links.active.has(pinned.ln.r)){
+    const ln=T.links.active.get(pinned.ln.r);
+    cars.push({...pinned,ln,exit:null,outside:false});
+  }
   for (const ch of chunks) for (const ln of ch.extra){
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
     const n = ln.len<18?0:Math.floor(ln.len*(LANE_DENS[ln.cls] || 0)+hash2(seed,7,23)*.75);
     for (let i = 0; i < n && cars.length < capC; i++){
       const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1), lane = freeLane(ln, dir, G); if (lane === null) continue;       // this lane belongs to the tram
       const origin={ln,dir,lane}, prior=old.get(ln.r)?.[i];
+      if(prior&&prior===pinned&&cars[0]?.watchId===pinned.watchId)continue;
       const current=prior && T.links.active.get(prior.ln.r);
       if(current){
         cars.push({...prior,ln:current,origin,exit:null});
@@ -1802,6 +1810,7 @@ const cityStreetsLayer = {
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
+    fleetHits.length=0;
     NIGHT.cars.length=0;
     for(const f of this.fleet)f.mesh.count=0;
     this.beacons.count=0;

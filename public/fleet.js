@@ -187,6 +187,7 @@ function drawFleet(layer,c,x,y,a,z,put){
   const k=c.fleet,f=FLEET[k],{mesh}=layer.fleet[k];
   if(mesh.count>=32)return;
   put(mesh,mesh.count++,x,y,a,z);
+  fleetHits.push({car:c,mesh,index:mesh.count-1});
   if(k>2)return;
   const truck=k!==0,d=f.half-(truck?.49:1.12),h=truck?3.04:2.53;
   const phase=(layer.beaconTime+c.seed%19*.07)%1.3;
@@ -231,35 +232,114 @@ function fleetView(g,x,y,a,z){
   }
   return {bearing:150-a*180/Math.PI,pitch:19};
 }
-let fleetWatch=null;
-for(const event of ["pointerdown","wheel","keydown"])document.addEventListener(event,()=>{fleetWatch=null},{passive:true,capture:true});
+// Pick against the actual rendered instances, including height on ramps.
+// Only project the body on a tap, keeping the per-frame work small.
+const fleetHits=[];
+let fleetClick=null;
+function fleetAt(point){
+  if(map.getZoom()<15.5||!fleetHits.length)return null;
+  const canvas=map.getCanvas(),matrix=new THREE.Matrix4(),v=new THREE.Vector3();
+  let selected=null,best=Infinity;
+  for(const {car,mesh,index} of fleetHits){
+    mesh.getMatrixAt(index,matrix);
+    matrix.premultiply(cityStreetsLayer.camera.projectionMatrix);
+    const f=FLEET[car.fleet];
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(const x of [-f.half,f.half])for(const y of [-f.w,f.w])for(const z of [.2,f.h]){
+      v.set(x,y,z).applyMatrix4(matrix);
+      if(v.z>1||v.z< -1)continue;
+      const px=(1+v.x)*canvas.clientWidth/2,py=(1-v.y)*canvas.clientHeight/2;
+      x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py);
+    }
+    const dx=Math.abs(point.x-(x0+x1)/2),dy=Math.abs(point.y-(y0+y1)/2);
+    if(dx>Math.max(16,(x1-x0)/2)||dy>Math.max(16,(y1-y0)/2))continue;
+    const d=Math.hypot(dx,dy);
+    if(d<best){best=d;selected=car}
+  }
+  return selected;
+}
 function fleetCentre(g,x,y){
   return new maplibregl.MercatorCoordinate(g.x+x*g.m,g.y-y*g.m).toLngLat();
+}
+const fleetBar=document.createElement("section");
+fleetBar.id="fleetBar";fleetBar.hidden=true;
+fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><nav></nav>';
+document.body.append(fleetBar);
+const fleetViews=[["Orbit","Frei"],["Chase","Hinten"],["Side","Seite"],["Above","Oben"]];
+const fleetButtons=fleetViews.map((names,i)=>{
+  const b=document.createElement("button");
+  b.onclick=()=>setFleetView(i);
+  fleetBar.querySelector("nav").append(b);
+  return b;
+});
+function fleetLabels(){
+  if(!fleetWatch)return;
+  const de=LANG==="de"?1:0;
+  fleetBar.querySelector("b").textContent=FLEET[fleetWatch.k].name[de];
+  $("fleetStop").textContent=de?"Beenden ×":"Stop following ×";
+  fleetButtons.forEach((b,i)=>{
+    b.textContent=fleetViews[i][de];b.setAttribute("aria-pressed",String(i===fleetWatch.mode));
+  });
+  const rect=$("head").getBoundingClientRect();
+  fleetBar.style.top=rect.bottom+8+"px";
+  fleetBar.style.left=rect.left+"px";
+}
+function manualFleetCamera(){
+  if(!fleetWatch||fleetWatch.mode===0)return;
+  fleetWatch.mode=0;fleetLabels();
+}
+function setFleetView(mode){
+  if(!fleetWatch)return;
+  fleetWatch.mode=mode;fleetLabels();
+  if(!mode)return;
+  FZ.target=null;
+  map.easeTo({bearing:mode===3?0:fleetWatch.heading+(mode===2?90:0),
+    pitch:[0,65,56,0][mode],zoom:[0,20,20.2,19.5][mode],duration:340});
+}
+function stopFleet(){
+  fleetWatch=null;fleetBar.hidden=true;
+  camZoomMode();
+}
+$("fleetStop").onclick=stopFleet;
+$("langBtn").addEventListener("click",fleetLabels);
+window.addEventListener("resize",fleetLabels);
+document.addEventListener("keydown",e=>{if(fleetWatch&&e.key==="Escape")stopFleet()});
+function followFleet(car){
+  if(fleetWatch&&car.watchId===fleetWatch.id)return;
+  deselect();
+  const T=CITYLOOK.traffic,[x,y,a,z]=streetCarPose(car);
+  car.watchId={};
+  fleetWatch={id:car.watchId,k:car.fleet,mode:0,heading:90-a*180/Math.PI};
+  fleetBar.hidden=false;fleetLabels();camZoomMode();
+  map.easeTo({center:fleetCentre(T.G,x,y),zoom:20.55,...fleetView(T.G,x,y,a,z),duration:520});
 }
 function spotFleet(k){
   const T=CITYLOOK.traffic;
   if(!T.G||map.getZoom()<15.5)return false;
-  let best=Infinity,car,pose;
+  let best=Infinity,car;
   for(const c of T.cars)if(!c.pending&&c.fleet===k){
     const p=streetCarPose(c),d=Math.hypot(p[0]-T.cx,p[1]-T.cy);
-    if(d<best){best=d;car=c;pose=p}
+    if(d<best){best=d;car=c}
   }
   if(!car)return false;
-  const [x,y,a,z]=pose,g=T.G,d=state.playing?3:0;
-  const center=fleetCentre(g,x+d*Math.cos(a),y+d*Math.sin(a));
-  map.easeTo({center,zoom:20.55,...fleetView(g,x,y,a,z),duration:620});
-  fleetWatch={origin:car.origin.ln.r,slot:car.slot,k,until:performance.now()+10620,x,y};
-  return true;
+  followFleet(car);return true;
 }
-function trackFleet(ts){
+function trackFleet(dt){
   const w=fleetWatch;
-  if(ts>w.until||state.follow||EX.on){fleetWatch=null;return}
-  if(map.isMoving()||!state.playing)return;
-  const T=CITYLOOK.traffic,c=T.cars.find(c=>c.fleet===w.k&&c.origin.ln.r===w.origin&&c.slot===w.slot);
-  if(!c){fleetWatch=null;return}
-  const [x,y]=streetCarPose(c),distance=Math.hypot(x-w.x,y-w.y);
-  if(distance>15){fleetWatch=null;return}
-  if(distance<.03)return;
-  map.jumpTo({center:fleetCentre(T.G,x,y)});
-  w.x=x;w.y=y;
+  if(state.follow||EX.on){stopFleet();return}
+  if(map.isMoving())return;
+  const T=CITYLOOK.traffic,c=T.cars.find(c=>c.watchId===w.id);
+  if(!c||c.pending){
+    stopFleet();exToast(LANG==="de"?"Fahrt beendet":"Trip ended");return;
+  }
+  const [x,y,a]=streetCarPose(c);
+  w.heading=90-a*180/Math.PI;
+  const view=camZoomStep(dt);
+  if(w.mode===1||w.mode===2){
+    const delta=((w.heading+(w.mode===2?90:0)-map.getBearing()+540)%360+360)%360-180;
+    if(Math.abs(delta)>.05)view.bearing=map.getBearing()+delta*Math.min(1,dt*6);
+  }
+  const center=fleetCentre(T.G,x,y);
+  if(!Object.keys(view).length&&map.getCenter().distanceTo(center)<.02)return;
+  map.jumpTo({center,...view});
 }

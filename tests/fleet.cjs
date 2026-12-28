@@ -19,12 +19,38 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    console.log(k,report,errors.slice(0,2));
    if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/fleet'+k+'.jpg',quality:94});
    assert(report[1]>0);
+   await p.locator('#fleetStop').click();
+   await p.touchscreen.tap(195,410);
+   assert.equal(await p.evaluate(()=>fleetWatch?.k),k);
+   await p.waitForTimeout(600);
  }
  await p.evaluate(()=>{state.playing=true;state.light="night";atmDirty=true;repaint()});
  await p.waitForFunction(()=>cityStreetsLayer.fleet.some(f=>f.lamps.visible));
  await p.waitForTimeout(1000);
  assert(await p.evaluate(()=>fleetWatch?.k===4));
- await p.mouse.click(100,300);
+ await p.locator('#fleetBar nav button').nth(1).click();
+ await p.waitForTimeout(700);
+ const oldZoom=await p.evaluate(()=>map.getZoom());
+ await p.locator('.maplibregl-ctrl-zoom-out').click();
+ await p.waitForFunction(z=>map.getZoom()<z-.4,oldZoom);
+ const beforePinch=await p.evaluate(()=>{
+   const box=map.getCanvasContainer();
+   function pointer(type,id,x){box.dispatchEvent(new PointerEvent(type,{pointerType:"touch",pointerId:id,clientX:x,clientY:440,bubbles:true}))}
+   const z=map.getZoom();
+   pointer("pointerdown",31,150);pointer("pointerdown",32,240);
+   pointer("pointermove",31,110);pointer("pointermove",32,280);
+   pointer("pointerup",31,110);pointer("pointerup",32,280);
+   return z;
+ });
+ await p.waitForFunction(z=>fleetWatch&&map.getZoom()>z+.4,beforePinch);
+ await p.locator('#fleetBar nav button').nth(2).click();
+ await p.waitForTimeout(650);
+ await p.mouse.move(160,400);await p.mouse.down();await p.mouse.move(240,450,{steps:5});await p.mouse.up();
+ assert(await p.evaluate(()=>fleetWatch?.mode===0));
+ await p.locator('#fleetBar nav button').nth(3).click();
+ await p.waitForTimeout(650);
+ assert(await p.evaluate(()=>fleetWatch?.mode===3&&map.getPitch()<1));
+ await p.locator('#fleetStop').click();
  assert(await p.evaluate(()=>fleetWatch===null));
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}

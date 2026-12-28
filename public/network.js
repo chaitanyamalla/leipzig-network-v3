@@ -301,7 +301,7 @@
   document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
   document.addEventListener("pointerdown",e=>{if(page>=0&&!pane.contains(e.target)&&!$("tabs3").contains(e.target))close()});
   $("langBtn").addEventListener("click",()=>{localize();render()});
-  $("camera").addEventListener("change",()=>{if(state.follow||state.selected||selectedStop)deselect()});
+  $("camera").addEventListener("change",()=>{if(fleetWatch||state.follow||state.selected||selectedStop)deselect()});
   window.onScheduleReady=()=>{if(page>=0)render()};
   localize();
   // A non-modal tour. The highlighted tabs remain usable throughout.

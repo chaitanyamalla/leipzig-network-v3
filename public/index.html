@@ -2362,6 +2362,7 @@ function placeAvatar(models, o, m0){
 }
 /* ---- start / stop, HUD, garage ---- */
 function startExplore(mode){
+  if(fleetWatch)stopFleet();
   if (map.getZoom() < EX_MIN_ZOOM) map.jumpTo({zoom:17.6, pitch:60});              // from the overview: go down to the street first
   $("exMenu").style.display = "none";
   document.body.classList.add("exploring");
@@ -2596,8 +2597,10 @@ function exWheelRelease(){
    gestures. While following, the wheel, pinch and the +/- buttons set a target zoom instead,
    kept within limits and eased in by the follow camera. */
 const FZ = {target:null, on:false, ptrs:new Map(), pinch:null, orbit:null};
-function camFollowing(){ return EX.on || !!(state.follow && state.selected); }
+let fleetWatch=null;
+function camFollowing(){ return !!fleetWatch || EX.on || !!(state.follow && state.selected); }
 function camRange(){
+  if(fleetWatch)return [16,21.8];
   if (EX.on) return [17.2, 21.8];                       // explore: distance of the camera (20 = normal)
   return [14, 20];
 }
@@ -2616,6 +2619,7 @@ function camZoomBy(dz){
 function camZoomMode(){                     // swap the map's zoom handlers for ours while following
   const on = camFollowing();
   if (on === FZ.on) return;
+  FZ.ptrs.clear();
   FZ.on = on; FZ.target = null; FZ.pinch = null; FZ.orbit = null;
   if (on){
     map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.doubleClickZoom.disable();
@@ -2654,6 +2658,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
     if (!FZ.ptrs.has(e.pointerId)) return;
     FZ.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (FZ.on && FZ.orbit && FZ.ptrs.size === 1 && !EX.on){
+      if(fleetWatch)manualFleetCamera();
       const o = FZ.orbit;
       if (Math.hypot(e.clientX - o.x, e.clientY - o.y) > 5) FZ.dragAt = performance.now();
       map.jumpTo({bearing:o.brg + (e.clientX - o.x)*0.35,         // drag right: turn right
@@ -2670,6 +2675,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
         P.kind = ay*by > 0 && Math.abs(ay) > 1.4*Math.abs(ax) && Math.abs(by) > 1.4*Math.abs(bx)
                  && Math.abs(d - P.d) < 0.25*Math.abs(ay + by) ? "tilt" : "pinch";
       }
+      if(P.kind&&fleetWatch)manualFleetCamera();
       if (P.kind === "tilt"){
         FZ.dragAt = performance.now();
         map.jumpTo({pitch:clamp(P.pitch - (ay + by)/2*0.35, 0, map.getMaxPitch())});   // up: more tilt
@@ -3968,7 +3974,7 @@ map.on("moveend", () => {                 // after every camera move (gesture or
   const z = map.getZoom(), allowed = maxPitchAt(z), p = map.getPitch();
   if (p > allowed + 0.5){ map.easeTo({pitch:allowed, duration:450}); return; }   // zoomed out: lie flat
   map.setMaxPitch(allowed);                // no tilting beyond what this zoom allows
-  if (z >= 15.2 && p < 8 && !autoTilted){ autoTilted = true; map.easeTo({pitch:50, duration:600}); }   // step into 3D
+  if (!fleetWatch && z >= 15.2 && p < 8 && !autoTilted){ autoTilted = true; map.easeTo({pitch:50, duration:600}); }   // step into 3D
   if (z < 13) autoTilted = false;
 });
 // ---------- one timetable file per day; the page follows the real clock ----------
@@ -5386,6 +5392,7 @@ function buildStopIndex(){
 }
 let selectedStop = null;
 function showStop(key){
+  if(fleetWatch)stopFleet();
   const e = stopIndex.get(key);
   if (!e) return;
   selectedStop = e; state.selected = null; state.follow = false;
@@ -5518,7 +5525,7 @@ function tickBody(ts){
   // Follow cam: keep the vehicle centred every frame (after the initial fly-in),
   // but let the user pinch/rotate without fighting them.
   camZoomMode();
-  if(fleetWatch)trackFleet(ts);
+  if(fleetWatch)trackFleet(dt);
   if (state.follow && state.selected && ts > followFrom && !map.isMoving()){
     const pos = positionNow(state.selected);
     if (pos) map.jumpTo({center:[pos.lon, pos.lat], ...camZoomStep(dt)});
@@ -5572,6 +5579,7 @@ function renderVehicles(ts, dt){
 }
 
 function select(trip){
+  if(fleetWatch)stopFleet();
   state.selected = trip; state.follow = false; selectedStop = null;
   $("followBtn").style.display = $("rideBtn").style.display = "";
   $("followBtn").textContent = t("Follow vehicle");
@@ -5613,6 +5621,7 @@ function updateCard(trip, pos){
     : `${t("Next stop")} ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
 }
 function deselect(){
+  if(fleetWatch)stopFleet();
   state.selected = null; state.follow = false; selectedStop = null;
   $("card").style.display = "none";
   map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
@@ -5733,6 +5742,14 @@ map.on("click", e => {
   if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap
   $("adCard").style.display = "none";
   $("adCard").classList.remove("fb");
+  if(!EX.on){
+    const special=fleetAt(e.point);
+    if(special){
+      fleetClick=e.originalEvent;
+      followFleet(special);
+      return;
+    }
+  }
   const board = typeof billboardAt === "function" && state.opts.buildings3d ? billboardAt(e.point) : null; if (board){ showBillboard(board); return; }
   const hit = badgeAt(e.point);
   if (hit){
@@ -5752,6 +5769,7 @@ map.on("click", e => {
 });
 for (const layerId of ["stops-hit","route-stops"]){
   map.on("click", layerId, e => {
+    if(e.originalEvent===fleetClick||performance.now()-(FZ.dragAt||0)<350)return;
     if (window.ADMIN?.capturing) return;
     const f = e.features?.[0];
     if (!f) return;

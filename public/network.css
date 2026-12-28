@@ -183,3 +183,11 @@ body.glass #layers #optTrees{width:auto;flex:1;margin:0;padding:5px 7px}
 #restartTour {width:100%;margin-top:10px}
 body.glass #tabs3:has(.tourFocus) button:last-child:not(.tourFocus) {background:none;color:inherit;font-weight:550}
 body.glass #tabs3:has(.tourFocus) button:last-child:not(.tourFocus) svg {color:var(--signal)}
+
+#fleetBar{position:fixed;z-index:6;background:#132136f5;color:#f5f8fc;width:min(342px,calc(100vw - 14px));box-sizing:border-box;border:1px solid #ffffff36;border-radius:15px;padding:8px 10px 10px;box-shadow:0 6px 22px #09152840}
+#fleetBar header,#fleetBar nav{display:flex;align-items:center;gap:4px}
+#fleetBar header{justify-content:space-between;font-size:14px;padding-left:4px;margin-bottom:4px}
+#fleetBar button{border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:600;min-height:36px;border-radius:9px;color:inherit;background:#ffffff12;flex:1}
+#fleetBar #fleetStop{color:#ffda65;flex:none;background:none;padding:0 6px}
+#fleetBar button[aria-pressed=true]{background:var(--signal);color:var(--navy)}
+body.clean #fleetBar{display:none}
