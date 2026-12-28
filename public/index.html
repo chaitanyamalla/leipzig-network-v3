@@ -503,6 +503,7 @@ try{
     <select id="baseMap" style="width:100%;margin-top:3px"></select></label>
   <label><input type="checkbox" id="opt3d" checked> 3D buildings</label>
   <label>Trees <select id="optTrees"><option value="light" selected>Light canopy</option><option value="full">Full canopy</option><option value="off">Hide trees</option></select></label>
+  <label><input type="checkbox" id="optStreetNames" checked><span id="streetTitle">Street names</span></label>
   <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
   <label><input type="checkbox" id="optAir" checked> Aerial imagery</label>
@@ -5861,5 +5862,6 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="journeys.js"></script>
 <script src="match.js"></script>
 <script src="network.js"></script>
+<script src="street-names.js"></script>
 </body>
 </html>

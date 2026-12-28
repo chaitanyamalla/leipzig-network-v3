@@ -325,3 +325,19 @@ body.glass #exBar #exClean{color:white}
  body.glass #head #tabs3:has([aria-expanded=true]) button:last-child[aria-expanded=false]{background:none;color:white}
  body.glass .panel:is(#layers,#about,#sky){max-height:54dvh}
 }
+#streetNames{position:fixed;inset:0;pointer-events:none;z-index:1;font:600 12px system-ui}
+#streetNames span,#streetNames strong{position:absolute;white-space:nowrap;box-shadow:0 1px 5px #10233638}
+#streetNames span{transform:translate(-50%,-50%);background:#ffffffe3;color:#253342;border-radius:5px;padding:2px 6px}
+body.night #streetNames span{background:#142331dc;color:white}
+#streetNames strong{bottom:134px;left:50%;transform:translateX(-50%);max-width:65vw;overflow:hidden;text-overflow:ellipsis;border-radius:18px;background:#142331ed;color:white;padding:6px 12px}
+#streetNames strong::before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;margin-right:7px;background:#ffcf32}
+body:is(.clean,.matchOn) #streetNames{display:none}
+@media(max-width:700px),(max-height:500px){
+ #streetNames strong{bottom:112px}
+ body:is(.railFollow,.serviceFollow) #streetNames strong{bottom:61px}
+ body.exploring #streetNames strong{bottom:146px}
+ body.riding #streetNames strong{bottom:58px}
+}
+@media(max-height:500px){
+ body.exploring:not(.riding) #streetNames strong{bottom:12px;max-width:48vw}
+}
