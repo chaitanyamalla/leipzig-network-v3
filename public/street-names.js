@@ -2,7 +2,7 @@
 (()=>{
   const toggle=$("optStreetNames"),root=document.createElement("div");
   root.id="streetNames";document.body.append(root);
-  const tags=Array.from({length:7},()=>root.appendChild(document.createElement("span")));
+  const tags=Array.from({length:4},()=>root.appendChild(document.createElement("span")));
   const here=root.appendChild(document.createElement("strong"));
   let data,pending=false,last=0,previous=-1;
   try{toggle.checked=localStorage.getItem("lnr-streets")!=="off"}catch{}
@@ -50,11 +50,11 @@
       const {x:px,y:py}=map.project([(r.X+860000)/C_KX,(r.Y+5675000)/C_KY]);
       const w=names[r.id].length*3.6+10;
       if(px<w+8||px>innerWidth-w-42||py<113||py>innerHeight-157||
-        Math.hypot(px-innerWidth/2,py-innerHeight/2)<65||
-        rects.some(([x,y,a])=>Math.abs(x-px)<a+w+12&&Math.abs(y-py)<52))continue;
-      const label=tags[rects.length];label.textContent=names[r.id];
+        Math.hypot(px-innerWidth/2,py-innerHeight/2)<88||
+        rects.some(([x,y,a])=>Math.abs(x-px)<a+w+12&&Math.abs(y-py)<85))continue;
+      const label=tags[rects.length];if(label.textContent!==names[r.id])label.textContent=names[r.id];
       label.style.left=px+"px";label.style.top=py+"px";rects.push([px,py,w]);
-      if(rects.length>=(innerWidth<701?3:7))break;
+      if(rects.length>=(innerWidth<701||innerHeight<=500?2:4))break;
     }
     tags.forEach((tag,i)=>tag.hidden=i>=rects.length);
   }

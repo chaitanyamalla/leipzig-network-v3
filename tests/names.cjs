@@ -9,7 +9,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.waitForFunction(()=>replayReady&&document.querySelector('#streetNames strong')?.textContent);
  console.log(await p.locator('#streetNames').innerText());
  assert.match(await p.locator('#streetNames strong').innerText(),/Georgiring/);
- if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/names.jpg'});
+ for(const light of ['day','night']){
+   await p.evaluate(light=>{state.light=light;atmDirty=true;repaint()},light);
+   await p.waitForTimeout(700);
+   assert.ok(await p.locator('#streetNames span:visible').count()<=2);
+   assert.ok(await p.locator('#streetNames strong').evaluate(el=>el.offsetHeight<=19));
+   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/names'+light+'.jpg'});
+ }
  await p.click('#layersBtn');await p.uncheck('#optStreetNames');
  assert.ok(await p.locator('#streetNames').isHidden());
  await p.check('#optStreetNames');
