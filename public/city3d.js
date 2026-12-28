@@ -1268,12 +1268,15 @@ function cityLights(L){
 function cityGrade(L){
   // at dusk the bright sky still lights everything softly; at night the city glows a little by itself
   const dusk = atm.golden*(1 - (atm.wet || 0)), night = atm.night;
-  L.amb.intensity *= 0.55*(1 + 0.15*dusk + 0.45*night); L.sun.intensity *= 0.90*(1 + 0.15*dusk);
-  // light comes from higher up than the low winter sun: roofs, streets and squares stay bright
-  const p = L.sun.position, xy = Math.hypot(p.x, p.y) || 1;
-  if (p.z/xy < .85) p.z = xy*(.85 - 0.42*atm.golden);
-  L.amb.color.multiply(cityGrade.sky || (cityGrade.sky = new THREE.Color(0.83, 0.94, 1.15)));
-  L.amb.color.r *= 1 + 0.035*dusk; L.amb.color.b *= 1 + 0.04*dusk;
+  // Blend V2 daylight into the existing V3 night palette.
+  const day=atm.day;
+  L.amb.intensity *= (.55+.11*day)*(1+(.15+.55*day)*dusk+.45*night);
+  L.sun.intensity *= (.90-.10*day)*(1+(.15+.20*day)*dusk);
+  const p=L.sun.position, xy=Math.hypot(p.x,p.y)||1;
+  p.z=Math.max(p.z,xy*(.85+.25*day-(.42-.07*day)*atm.golden));
+  L.amb.color.r *= (.83+.12*day)*(1+(.035+.065*day)*dusk);
+  L.amb.color.g *= .94+.04*day;
+  L.amb.color.b *= (1.15-.09*day)*(1+(.04-.18*day)*dusk);
   L.sun.color.multiply(cityGrade.warm || (cityGrade.warm = new THREE.Color(1.05, 0.99, 0.88)));
 }
 

@@ -2770,7 +2770,7 @@ function applyAtmosphereToScene(L){
   L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
-  L.shadowMat.opacity = 0.37*atm.shadow;
+  L.shadowMat.opacity = 0.22*atm.shadow;
   const w = atm.windows*0.85;
   L.glowMat.opacity = w;
   if (L.glowMatSb){
