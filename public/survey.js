@@ -57,10 +57,10 @@ const SURVEY = {
     const p=typeof POV!=="undefined"&&POV.on?POV:map.getCenter();
     const x=(p.lon??p.lng)*C_KX/1200,y=p.lat*C_KY/1200;
     const distance=k=>{const [a,b]=k.split("_").map(Number);return Math.hypot(a+.5-x,b+.5-y)};
-    for(const [k,v] of this.loaded)if(v&&distance(k)>3.4){
+    for(const [k,v] of this.loaded)if(v&&distance(k)>(phoneish()?1.85:3.4)){
       this.swap(k,v);this.loaded.delete(k);
     }
-    const R=phoneish()?1.55:2.1;
+    const R=phoneish()?1.34:2.1;
     const wanted=Array.from(this.files).filter(k=>!this.loaded.has(k)&&distance(k)<R).sort((a,b)=>distance(a)-distance(b));
     for(const k of wanted.slice(0,3-this.pending))this.fetchTile(k);
   },

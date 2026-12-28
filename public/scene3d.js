@@ -68,6 +68,7 @@ function channelBounds(){
   return [Math.max(-45,lo[0]-1),Math.max(-45,lo[1]-1),Math.min(45,hi[0]+1),Math.min(45,hi[1]+1)];
 }
 function waterGeometry(){
+  WATER.banks=[];
   const G=WATER.G, top=[],surface=[],wall=[],foam=[],foamD=[],kind=[],shore=[],shoreK=[],level=[];
   const life=WATER.life={reeds:[],birds:[],boats:[],v:(WATER.life?.v||0)+1};
   if(typeof GARDEN!=="undefined"&&GARDEN.grid){
@@ -107,6 +108,7 @@ function waterGeometry(){
         if(type<0||len<.025)continue;
         const j=(i+1)%n,a=r[i],b=r[j],A=offsets[i](0),B=offsets[j](0);
         const a0=offsets[i](type?1.8:.55),b0=offsets[j](type?1.8:.55);
+        for(let t=0;t<len;t+=5)WATER.banks.push([a[0]+(b[0]-a[0])*t/len,a[1]+(b[1]-a[1])*t/len,a[2]]);
         const panel=(a,b,c,d,material)=>{
           for(const [p,h] of [[a,1],[b,1],[c,0],[a,1],[c,0],[d,0]]){
             top.push(p[0],p[1],0);
@@ -310,6 +312,7 @@ const waterLayer = {
     this.shade=new THREE.Mesh(empty(),new THREE.MeshBasicMaterial({...base,side:THREE.DoubleSide,color:0x10232b,opacity:.31,transparent:true}));
     [this.shore, this.mask, this.surf, this.foam, this.shade, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
     this.scene.children.forEach(o => { o.material.transparent = true; });       // one queue: drawn strictly in this order
+    createGlints(this,base);
     this.channelPass=true;
     WATER.key=null;
     this.bridgeMat=new THREE.MeshLambertMaterial({...base,depthTest:true,depthWrite:true,vertexColors:true,side:THREE.DoubleSide,transparent:true});
@@ -383,6 +386,7 @@ const waterLayer = {
     set(U.uBank, [0.74, 0.71, 0.64], [0.80, 0.66, 0.52], [0.34, 0.37, 0.46]);
     U.uSunC.value.setRGB(1, 0.95 - 0.2*gold, 0.85 - 0.4*gold).multiplyScalar(smoothstep(-1, 5, atm.alt)*(1 - wet)*(atm.snow ? 0.3 : 1));
     U.uIce.value = atm.snow ? 1 : 0;
+    updateGlints(this,o,m0,gx,gy,k);
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.clearStencil();
@@ -715,10 +719,10 @@ function placeGround(L, o, m0){
     // in squares of 2 km, so that only those in the picture are drawn
     const open = new Map(), cells = new Set(), S = 50, list = (M, a, b) => { const k = Math.floor(a/S) + "," + Math.floor(b/S); let l = M.get(k); if (!l) M.set(k, l = []); return l; };
     for (const it of BRIDGES.items){
-      if (it.b !== 11 || !it.p.some(q => q[2] < -0.05)) continue;
+      if (it.b !== 11 || !it.xyz.some((v,i)=>i%3===2&&v<-.05)) continue;
       for (let i = 0; i < it.t.length; i += 3){
-        if (![0, 1, 2].some(k => it.p[it.t[i+k]][2] < -0.05)) continue;
-        const T = [0, 1, 2].map(k => it.xy[it.t[i+k]]), l = list(open, T[0][0]/40, T[0][1]/40); for (const q of T) l.push(q[0], q[1], 0);
+        if (![0, 1, 2].some(k => it.xyz[3*it.t[i+k]+2] < -0.05)) continue;
+        const T = [0, 1, 2].map(k => terrainPoint(it,it.t[i+k])), l = list(open, T[0][0]/40, T[0][1]/40); for (const q of T) l.push(q[0], q[1], 0);
         const X = T.map(q => q[0]), Y = T.map(q => q[1]); for (let a = Math.floor(Math.min(...X)/40) - 1; a <= Math.floor(Math.max(...X)/40) + 1; a++) for (let b = Math.floor(Math.min(...Y)/40) - 1; b <= Math.floor(Math.max(...Y)/40) + 1; b++) cells.add(a + "," + b);
       }
     }

@@ -757,7 +757,7 @@ const ST_PASSES = [
   ["road", ST_PLAIN, -15, "count"], ["roadJ", ST_PLAIN, -14, "fill"], ["track", ST_BED, -13, "beside"], ["track", ST_BED, -12, "cover"], ["road", ST_FULL, -11, "single"], ["track", ST_RAILS, -10],
   ["pathR", ST_FULL, -9], ["walkR", ST_FULL, -8], ["roadR", ST_FULL, -7], ["trackR", ST_BED, -6], ["trackR", ST_RAILS, -5]];
 function streetMaterials(L){
-  const u = {uNight:{value:0}, uSnow:{value:0}, uWet:{value:0}, ...FOG_U}, S = (ref, func, op, x) => ({stencilWrite:true, stencilRef:ref, stencilFunc:func, stencilZPass:op, ...x});
+  const u = {...NIGHT.uniforms,uNight:{value:0}, uSnow:{value:0}, uWet:{value:0}, ...FOG_U}, S = (ref, func, op, x) => ({stencilWrite:true, stencilRef:ref, stencilFunc:func, stencilZPass:op, ...x});
   const how = {count:S(0, THREE.AlwaysStencilFunc, THREE.IncrementStencilOp), fill:S(0, THREE.EqualStencilFunc, THREE.IncrementStencilOp), single:S(1, THREE.EqualStencilFunc, THREE.KeepStencilOp),
                beside:S(0, THREE.EqualStencilFunc, THREE.KeepStencilOp), cover:S(0, THREE.LessStencilFunc, THREE.IncrementStencilOp, {colorWrite:false, depthWrite:false})};
   // the counters start again before the pavements and before the asphalt
@@ -782,6 +782,8 @@ function streetMaterial(u, pass){
       .replace("#include <common>", `#include <common>
 varying vec4 vS, vL;                                  // vL: length, junction at the start, junction at the end, extra
 varying vec2 vW2; varying float vDist;
+uniform sampler2D uRoadGlow;
+uniform vec4 uGlowFrame;
 uniform float uNight, uSnow, uWet, uFog, uPass; uniform vec3 uFogC;     // uPass: 0 everything, 1 surface only, 2 track bed, 3 rails
 float segInk(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));}
 float sh1(vec2 p){ p = mod(p, 289.0); p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x*7.13); }
@@ -927,7 +929,13 @@ else {
   }
   if (uPass > 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.47, 0.46, 0.45), rail), diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93), shine*(0.9 - 0.4*uNight));
 }
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow*snowy*(0.75 + 0.35*sn(vW2*0.35)));`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow*snowy*(0.75 + 0.35*sn(vW2*0.35)));
+if(uGlowFrame.w>0.0){
+  vec2 q=(vW2-uGlowFrame.xy)*uGlowFrame.z;
+  float edge=max(abs(q.x),abs(q.y));
+  if(edge<.5)totalEmissiveRadiance+=texture2D(uRoadGlow,q+.5).rgb*
+    (.23+diffuseColor.rgb*.95)*uGlowFrame.w*(1.-smoothstep(.38,.5,edge));
+}`)
       .replace("#include <dithering_fragment>", FOG_GLSL);
   };
   mat.customProgramCacheKey = () => "city-street-6";
@@ -1302,7 +1310,7 @@ const cityBuildingsLayer = {
     u.uPxPerM.value = (tr.cameraToCenterDistance || 1000)*512*Math.pow(2, map.getZoom())/(40075016*Math.cos(cz.lat*Math.PI/180));
     const phone = phoneish();
     SURVEY.update();
-    cityChunks(CITYLOOK.b, {minZ:14,verOf:k=>CITYLOOK.b.ver+":"+(CITYLOOK.b.cver?.get(k)||0)+":"+SURVEY.version(k), radius: phone ? 1600 : 2600, nearD: phone ? 700 : 1300, budget: phone ? 5 : 8,
+    cityChunks(CITYLOOK.b, {minZ:14,verOf:k=>CITYLOOK.b.ver+":"+(CITYLOOK.b.cver?.get(k)||0)+":"+SURVEY.version(k), radius: phone ? 1100 : 2600, nearD: phone ? 480 : 1300, budget: phone ? 5 : 8,
                         featFn:cityBuildingFeatures, buildFn:buildChunkBuildings, layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.b, o, m0);
@@ -1334,6 +1342,12 @@ function refreshTraffic(G){
   const T = CITYLOOK.traffic, cars = [], peds = [];
   const phone = phoneish(), capC = phone ? 220 : 520, capP = phone ? 160 : 380;
   const chunks = [...CITYLOOK.s.chunks.values()].filter(ch => ch.mesh.visible && ch.extra);
+  // Allocate the limited lamp and traffic slots to the closest streets first.
+  const distance=ch=>{
+    const p=ch.extra[0]?.pts?.[0];
+    return p?Math.hypot(p[0]-T.cx,p[1]-T.cy):Infinity;
+  };
+  chunks.sort((a,b)=>distance(a)-distance(b));
   trafficSignals(chunks,T);
   T.guides=guideGrid(chunks);
   for (const ch of chunks) for (const ln of ch.extra){
@@ -1389,7 +1403,7 @@ function refreshTraffic(G){
     if (!s.wait) return; const n = Math.min(s.wait.length, Math.floor(hash2(i, 3, 61)*(s.rings.length ? 6.4 : 3.2)));          // on spots that are free of streets and tracks
     for (let k = 0; k < n; k++) peds.push({fixed:[x + s.wait[k][0], y + s.wait[k][1], s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.H + 0.03], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0});
   });
-  T.parked = parked; T.lamps = lamps; T.masts = masts; T.fresh = true;
+  T.parked = parked; T.lamps = lamps; NIGHT.fixtures(G,T); T.masts = masts; T.fresh = true;
   // cars of the same lane, so that they keep their distance
   const lanes = new Map(); for (const c of cars){ let l = c.ln.q || (c.ln.q = {}); const k = c.dir; if (!lanes.has(l)) lanes.set(l, {}); const m = lanes.get(l); (m[k] || (m[k] = [])).push(c); c.mates = m[k]; }
   T.cars = cars; T.peds = peds; T.G = G;
@@ -1478,6 +1492,8 @@ const cityStreetsLayer = {
     this.parkM.push(...this.parkM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 700, true)));
     this.carM.push(...this.carM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 600, true)));
     this.pedM.push(...this.pedM.slice().map(q => { const g = lowPoly(q.geometry, 0.1); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); }));
+    this.halo=lampHalo(inst);
+    this.carLenses=carLights(this);
     this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
     // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
     this.poolMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8, uniforms:{uA:{value:0}},
@@ -1513,7 +1529,9 @@ const cityStreetsLayer = {
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
+    NIGHT.cars.length=0;
     const showT = z >= 15.5 && G;
+    if(showT){T.cx=(o.x-G.x)/G.m;T.cy=(G.y-o.y)/G.m;}
     if (showT && (CITYLOOK.s.changed || T.G !== G)){ CITYLOOK.s.changed = false; refreshTraffic(G); }
     const nc = this.carM.map(() => 0), np = this.pedM.map(() => 0), tw = this.tw || (this.tw = {});
     if (showT){
@@ -1530,6 +1548,7 @@ const cityStreetsLayer = {
         if (!clear) continue;
         const X = gx + x*k, Y = gy + y*k; if (!VIEW.sees(X, Y, 6, zz)) continue;
         const kd = VIEW.ppm(X, Y) < 14 ? c.k + 3 : c.k, M = this.carM[kd], i = nc[kd]++; if (i >= 600) continue;
+        if(atm.lightsOn)NIGHT.cars.push([x,y,a+(c.dir<0?Math.PI:0)]);
         put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
       }
       let turn = 0; for (const p of T.peds){
@@ -1546,14 +1565,14 @@ const cityStreetsLayer = {
       }
       // things that stand still: only written again when the list changed or the reference point moved
       if (T.fresh || !tw.G){ T.fresh = false; tw.G = G; const one = (mesh, i, r, z) => { this.q.setFromAxisAngle(this.ax, r[2]); const e = r[4] || 1; mesh.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + z), this.q, this.sc.set(e, e, e))); };
-        for (const [M, L] of [[this.lampM, T.lamps], [this.mastM, T.masts], [this.poolM, T.lamps], [this.bulbM, T.lamps]]){ L.forEach((r, i) => one(M, i, r, 0.1)); M.count = L.length; M.instanceMatrix.needsUpdate = true; }
+        for (const [M, L] of [[this.lampM, T.lamps], [this.mastM, T.masts], [this.poolM, T.lamps], [this.bulbM, T.lamps],[this.halo,T.lamps]]){ L.forEach((r, i) => one(M, i, r, 0.1)); M.count = L.length; M.instanceMatrix.needsUpdate = true; }
       }
       const nq = this.parkM.map(() => 0);
       if (z >= 15.9) for (const r of T.parked){ const X = gx + r[0]*k, Y = gy + r[1]*k; if (!VIEW.sees(X, Y, 5, r[3])) continue;
         const kd = VIEW.ppm(X, Y) < 14 ? r[4] + 3 : r[4], M = this.parkM[kd], i = nq[kd]; if (i >= 700) continue; nq[kd]++;
         this.q.setFromAxisAngle(this.ax, r[2]); M.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + 0.13), this.q, this.sc.set(1, 1, 1))); M.instanceColor.setXYZ(i, ...r[5]); }
       this.parkM.forEach((M, i) => sendInstances(M, nq[i]));
-      for (const M of [...this.parkM, this.lampM, this.mastM, this.poolM, this.bulbM]){ M.position.set(gx, gy, 0); M.scale.setScalar(k); }
+      for (const M of [...this.parkM, this.lampM, this.mastM, this.poolM, this.bulbM,this.halo]){ M.position.set(gx, gy, 0); M.scale.setScalar(k); }
 
     }
     // the overhead wires, one line mesh per square
@@ -1566,8 +1585,14 @@ const cityStreetsLayer = {
     if(!showT)drawSignals(this,T,null,0,0,0,false);
     const still = showT && z >= 15.9;
     for (const M of [...this.parkM, this.lampM, this.mastM]) M.visible = still;
-    this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.55*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
-    this.carM.forEach((M, i) => sendInstances(M, nc[i]));
+    NIGHT.paint(T,showT?z:0);
+    this.halo.material.uniforms.screen.value.set(map.getCanvas().width,map.getCanvas().height);
+    this.halo.visible=this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.19*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
+    this.carM.forEach((M,i)=>{
+      sendInstances(M,nc[i]);
+      this.carLenses[i].visible=atm.lightsOn&&M.visible;
+      this.carLenses[i].count=nc[i];
+    });
     this.pedM.forEach((M, i) => sendInstances(M, np[i], M.geometry.attributes.pz));
     this.renderer.resetState(); this.renderer.clearStencil();
     this.renderer.render(this.scene, this.camera);

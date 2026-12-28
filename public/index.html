@@ -449,6 +449,19 @@ body.garden-close .landmark.monument-pin{display:none}
 <canvas id="wx"></canvas>
 <canvas id="badges"></canvas>
 <div id="loading">Loading Leipzig…</div>
+<script>
+// Read the checkpoint before MapLibre requests tiles at the default camera.
+try{
+  const v=JSON.parse(sessionStorage.getItem("lnr-view")||"null");
+  if(v&&v.url===location.href&&Date.now()-v.at<86400000&&
+     Array.isArray(v.c)&&v.c.length===2&&[...v.c,v.z,v.p,v.b].every(Number.isFinite)){
+    window.__lnrResume=v;
+    const el=document.getElementById("loading");
+    el.textContent=document.documentElement.lang==="de"?"Wird fortgesetzt…":"Resuming…";
+    el.style.cssText="inset:auto 12px 100px auto;padding:7px 12px;border-radius:12px;background:#182233dc;color:white;font-size:12px";
+  }
+}catch{}
+</script>
 
 <header class="panel" id="head">
   <div class="brand">
@@ -896,12 +909,14 @@ function cameraLimit({center:{lng,lat},zoom}){
 function overviewZoom(){
   return Math.max(9.4,Math.min(11.9,Math.log2(Math.min(innerWidth/520,innerHeight/550))+10));
 }
+const restoredView=window.__lnrResume;
 const map = new maplibregl.Map({
   container:"map",
-  pixelRatio: Math.min(window.devicePixelRatio || 1, innerWidth<=700 ? 1.15 : 1.5), antialias:true,       // smooth edges: no flicker while zooming
+  pixelRatio: Math.min(window.devicePixelRatio || 1, innerWidth<=700 ? 1 : 1.5), antialias:innerWidth>700,
+  ...(innerWidth<=700?{maxTileCacheSize:48}:{}),       // smooth edges: no flicker while zooming
   style:styleFor(startMap, false),
   transformRequest,
-  minZoom:overviewZoom(),maxPitch:75, ...CAMERAS.centre,
+  minZoom:overviewZoom(),maxPitch:75, ...(restoredView?{center:restoredView.c,zoom:restoredView.z,pitch:restoredView.p,bearing:restoredView.b}:CAMERAS.centre),
   transformCameraUpdate:cameraLimit,
   attributionControl:{compact:true, customAttribution:(LANG === "de" ? "Hobbyprojekt von " : "Hobby project by ") + '<a href="mailto:malla_007@outlook.de">Malla</a>'}, fadeDuration:0,
 });
@@ -1078,6 +1093,8 @@ Promise.all([
   fetch("bridges.json").then(r=>r.json()),
   fetch("water-crossings.json").then(r=>r.json()).catch(()=>null)
 ]).then(([d,water])=>{
+  const origin=maplibregl.MercatorCoordinate.fromLngLat([12.37,51.34],0);
+  BRIDGES.O={x:origin.x,y:origin.y,m:origin.meterInMercatorCoordinateUnits()};
   brDecode(d.items);
   if(water&&water.count===d.items.length){
     BRIDGES.waterStats=water.stats;
@@ -1094,8 +1111,8 @@ Promise.all([
   if (!d) return;
   // Superseded site mesh from build_hill.py. Identify the two records
   // after delta decoding, without removing banks elsewhere in the city.
-  d.items=d.items.filter(it=>!(it.b===11&&((it.c==="hill"&&it.p[0][0]===12.414357&&it.p[0][1]===51.311101)||
-    (it.c==="bank"&&it.p[0][0]===12.412085&&it.p[0][1]===51.313886))));
+  d.items=d.items.filter(it=>!(it.b===11&&((it.c==="hill"&&it.first[0]===12414357&&it.first[1]===51311101)||
+    (it.c==="bank"&&it.first[0]===12412085&&it.first[1]===51313886))));
   BRIDGES.items = d.items; brIndex(); if (typeof WATER !== "undefined") WATER.dirty = true; TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
@@ -1123,16 +1140,34 @@ function brXY(lon, lat){                           // local metres around the br
 function brDecode(items){
   const pts = q => { const o = []; let a = 0, b = 0, c = 0; for (let i = 0; i < q.length; i += 3){ a += q[i]; b += q[i+1]; c += q[i+2]; o.push([a/1e6, b/1e6, c/50]); } return o; };
   for (const it of items){
-    if (it.q){ it.p = pts(it.q); it.q = null; }
+    if(it.b===11){
+      // Keep terrain packed. Avoid hundreds of thousands of long-lived JS arrays.
+      const q=it.q;
+      it.first=[q[0],q[1]];
+      it.xyz=new Float32Array(q.length);
+      let lon=0,lat=0,h=0;
+      for(let j=0;j<q.length;j+=3){
+        lon+=q[j];lat+=q[j+1];h+=q[j+2];
+        const [x,y]=brXY(lon/1e6,lat/1e6);
+        it.xyz[j]=x;it.xyz[j+1]=y;it.xyz[j+2]=h/50;
+      }
+      it.q=null;
+    }else if (it.q){ it.p = pts(it.q); it.q = null; }
     if (it.e) it.e = it.e.map(pts);
     if (it.t && it.b !== 10){ let p = 0; for (let i = 0; i < it.t.length; i += 3){ p += it.t[i]; it.t[i] = p; it.t[i+1] += p; it.t[i+2] += p; } }
   }
 }
+function terrainPoint(it,i){
+  return [it.xyz[3*i],it.xyz[3*i+1],it.xyz[3*i+2]];
+}
 function brIndex(){
-  const c = maplibregl.MercatorCoordinate.fromLngLat([12.37, 51.34], 0);
-  BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
-    if (it.b === 11 || it.b === 13){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
+    if(it.b===11){
+      it.first=null;
+      it.t=it.xyz.length<196608?new Uint16Array(it.t):new Uint32Array(it.t);
+      continue;
+    }
+    if (it.b === 13){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
     it.xy = it.p.map(p => brXY(p[0], p[1]));
     if (it.b >= 3 && it.b !== 8 && it.b !== 19 && it.b!==21) continue;         // rivers stay low
     const pad = it.b===21 ? it.w/2+13 : it.k === "road" ? it.w/2 + 2 : 4;
@@ -1186,7 +1221,7 @@ function triZ(b, lon, lat, all){                     // all: a list that takes e
     const v = new Float32Array(n*9), head = new Map(); let next = new Int32Array(n*2 + 64), tri = new Int32Array(n*2 + 64), m = 0, t = 0;
     for (const it of BRIDGES.items) if (it.b === b) for (let i = 0; i < it.t.length; i += 3, t++){
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (let k = 0; k < 3; k++){ const q = it.t[i+k], X = it.xy[q][0], Y = it.xy[q][1]; v[t*9+k*3] = X; v[t*9+k*3+1] = Y; v[t*9+k*3+2] = it.p[q][2]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+      for (let k = 0; k < 3; k++){ const q = it.t[i+k], X = b===11?it.xyz[q*3]:it.xy[q][0], Y = b===11?it.xyz[q*3+1]:it.xy[q][1]; v[t*9+k*3] = X; v[t*9+k*3+1] = Y; v[t*9+k*3+2] = b===11?it.xyz[q*3+2]:it.p[q][2]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
       for (let a = Math.floor(x0/S); a <= Math.floor(x1/S); a++) for (let c = Math.floor(y0/S); c <= Math.floor(y1/S); c++){
         if (m === tri.length){ const g = q => { const o = new Int32Array(q.length*2); o.set(q); return o; }; next = g(next); tri = g(tri); }
         const k = a*1e5 + c; tri[m] = t; next[m] = head.get(k) ?? -1; head.set(k, m++);
@@ -1382,7 +1417,12 @@ function buildBridgeMesh(L, list){
     if (it.b === 14){ for (let i = 0; i + 1 < it.xy.length; i++) fence([...it.xy[i], it.p[i][2] - 0.13], [...it.xy[i+1], it.p[i+1][2] - 0.13], it.k === "rail" ? 0.93 : 1.13); continue; }      // railing
     if (it.b === 8 || it.b === 13 || it.b === 15 || it.h) continue;                              // heights only, or part of a slab
     if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
-      const col = GROUND[it.c], high = (it.c === "road" || it.c === "tram") && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
+      const col = GROUND[it.c], high = (it.c === "road" || it.c === "tram") && it.xyz.some((v,i)=>i%3===2&&v>.3);
+      const V=Array.from({length:it.xyz.length/3},(_,i)=>{
+        const q=terrainPoint(it,i);
+        if(Math.abs(q[2])>=.05)q[2]-=.13;
+        return q;
+      });
       for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? GROUND.bank : col);
       continue;
     }
@@ -1625,14 +1665,14 @@ function placeBridges(L, o, m0, castShadows){
   const S = 1000;
   if (!BRIDGES.cells){                                           // squares of 1 km, built when the camera comes near
     BRIDGES.cells = new Map(); BRIDGES.built = true;
-    for (const it of BRIDGES.items){ const [x, y] = it.xy[it.xy.length >> 1], k = Math.floor(x/S) + "," + Math.floor(y/S); let c = BRIDGES.cells.get(k); if (!c) BRIDGES.cells.set(k, c = {x:(Math.floor(x/S) + 0.5)*S, y:(Math.floor(y/S) + 0.5)*S, list:[]}); c.list.push(it); }
+    for (const it of BRIDGES.items){ const [x, y] = it.b===11?terrainPoint(it,Math.floor(it.xyz.length/6)):it.xy[it.xy.length >> 1], k = Math.floor(x/S) + "," + Math.floor(y/S); let c = BRIDGES.cells.get(k); if (!c) BRIDGES.cells.set(k, c = {x:(Math.floor(x/S) + 0.5)*S, y:(Math.floor(y/S) + 0.5)*S, list:[]}); c.list.push(it); }
   }
   const on = state.opts.buildings3d !== false && map.getZoom() >= 13.8 && !window.BR_HIDE;          // BR_HIDE: debugging aid
-  const O = BRIDGES.O, k = O.m/m0, cx = (o.x - O.x)/O.m, cy = -(o.y - O.y)/O.m, z = map.getZoom(), R = (z > 16 ? 1900 : z > 15 ? 3000 : 5000)*(phoneish() ? 0.8 : 1) + 700; let made = 0;
+  const O = BRIDGES.O, k = O.m/m0, cx = (o.x - O.x)/O.m, cy = -(o.y - O.y)/O.m, z = map.getZoom(), R = (z > 16 ? 1900 : z > 15 ? 3000 : 5000)*(phoneish() ? 0.52 : 1) + 700; let made = 0;
   for (const c of BRIDGES.cells.values()){
     const distance=Math.hypot(c.x-cx,c.y-cy);
     const near=on&&distance<R;
-    if(c.mesh&&distance>R+1100){
+    if(c.mesh&&distance>R+(phoneish()?400:1100)){
       L.scene.remove(c.mesh,c.sh);
       c.mesh.geometry.dispose();
       c.sh.geometry.dispose();
@@ -1890,7 +1930,12 @@ const vehicleLayer = {
       const base = part.replace("~", ""), pool = this.pools[part]; if (counts[part] >= MODELS[base].cap) return;
       if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
       else sc.set(s, s, s);
+      if(base==="headlight"&&CITYLOOK.s.G&&map.getZoom()>=15.9){
+        const G=CITYLOOK.s.G;
+        NIGHT.transit.push([(mx-G.x)/G.m,(G.y-my)/G.m,Math.PI/2-rad]);
+      }
       m4.compose(v, q, sc);
+      if(hidden&&base==="headlight")return;
       pool.setMatrixAt(counts[part]++, m4); near = part === base;
       const sp = castShadows && this.shadowPools[base];
       if (sp && shadowCounts[base] < MODELS[base].cap){
@@ -1922,13 +1967,14 @@ const vehicleLayer = {
       }
       const pitch = Math.max(-0.12, Math.min(0.12, Math.atan2(flip ? -dz : dz, span)));
       if (flip) brg = (brg + 180) % 360;
-      near = false; if (!hidden) put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
+      near = false; if (!hidden || model==="headlight") put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
       if (near && typeof signPut === "function") signPut(this, model, veh, m4);          // the line number on its front
       const d = this.bodyDims[model];
       if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
     };
     let hidden = false;
+    NIGHT.transit.length=0;
     const badgeItems = [];
     for (const veh of state.vehicles){
       const mine = EX.ride && veh.trip === EX.ride.trip; if (POV.tunnel) continue;
@@ -2680,6 +2726,11 @@ function inCity(lon, lat){
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
 const WEATHERS = ["sun", "rain", "snow"];
 state.weather = "sun"; state.light = "day"; state.opts.shadows = true; state.opts.dark = false;
+if(restoredView){
+  if(["day","gold","night","auto"].includes(restoredView.light))state.light=restoredView.light;
+  if(WEATHERS.includes(restoredView.weather))state.weather=restoredView.weather;
+}
+if(!restoredView && new URLSearchParams(location.search).get("light")==="night") state.light="night";
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
 const smoothstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
@@ -4007,7 +4058,7 @@ map.on("load", async () => {
   goLive();
   // back after an automatic reload (graphics were lost): same replay time and speed
   const v = window.__lnrResume;
-  if (v && !v.live && typeof v.t === "number"){
+  if (v && !v.live && v.date===state.data.meta.date && typeof v.t === "number"){
     stopLive(); state.t = v.t; state.speed = v.speed || 1; $("speed").value = String(state.speed);
     state.playing = !!v.playing; $("play").textContent = state.playing ? "❚❚" : "▶";
     $("slider").value = Math.floor(state.t); repaint();
@@ -5393,30 +5444,38 @@ function suspendReplay(){
   if(frameId!==null)cancelAnimationFrame(frameId);
   frameId=null;
   lastTs=null;
+  saveReplay();
+  if(innerWidth<=700){
+    for(const c of BRIDGES.cells?.values()||[]){
+      if(!c.mesh||c.mesh.visible)continue;
+      vehicleLayer.scene.remove(c.mesh,c.sh);
+      c.mesh.geometry.dispose();c.sh.geometry.dispose();
+      c.mesh=c.sh=null;
+    }
+  }
+}
+function saveReplay(){
   try{
     if(!replayReady)return;
     const c=map.getCenter();
     sessionStorage.setItem("lnr-view",JSON.stringify({c:[c.lng,c.lat],z:map.getZoom(),p:map.getPitch(),
       b:map.getBearing(),t:state.t,playing:state.playing,speed:state.speed,live:live.on,
+      light:state.light,weather:state.weather,date:state.data?.meta.date,
       url:location.href,at:Date.now()}));
   }catch{}
 }
 function resumeReplay(){
   if(document.hidden||graphicsLost)return;
-  try{sessionStorage.removeItem("lnr-view")}catch{}
+  saveReplay();
   lastVehRender=0;
   queueFrame();
   map.triggerRepaint();
 }
-// Browsers can evict a background tab entirely. Recover its view on a fresh load.
-try{
-  const v=JSON.parse(sessionStorage.getItem("lnr-view")||"null");
-  sessionStorage.removeItem("lnr-view");
-  if(v&&v.url===location.href&&Date.now()-v.at<86400000){
-    map.once("load",()=>map.jumpTo({center:v.c,zoom:v.z,pitch:v.p,bearing:v.b}));
-    window.__lnrResume=v;
-  }
-}catch{}
+// Save before iOS can freeze or evict the process without a pagehide event.
+if(innerWidth<=700||navigator.maxTouchPoints>0){
+  map.on("moveend",saveReplay);
+  setInterval(()=>{if(!document.hidden)saveReplay()},5000);
+}
 document.addEventListener("visibilitychange",()=>document.hidden?suspendReplay():resumeReplay());
 window.addEventListener("pagehide",suspendReplay);
 window.addEventListener("pageshow",e=>{if(e.persisted)resumeReplay()});
@@ -5703,6 +5762,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="architecture.js"></script>
 <script src="rail-detail.js"></script>
 <script src="signals.js"></script>
+<script src="night.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
 <script src="monument.js"></script>

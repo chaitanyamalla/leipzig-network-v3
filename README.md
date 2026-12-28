@@ -41,6 +41,14 @@ The signal placement combines stop lines, mapped crossings and nearby OpenStreet
 
 The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 
+## Night lighting and mobile recovery
+
+[Open Könneritzbrücke at night](https://leipzig-network-v3.vercel.app/?view=elster&light=night). Streetlamps and moving headlights project light onto road and rail surfaces. Water reflections approximate nearby window groups and bridge lamps using camera position and ripple patterns. The projection can spill between overlapping road levels.
+
+![Könneritzbrücke at night](docs/night.jpg)
+
+Phones save the map camera, weather, lighting and replay controls in session storage. If the browser evicts the tab, returning to the same URL within 24 hours can restore the view while the scene reloads. Walk and ride sessions do not resume. Run `URL=http://127.0.0.1:4183/ node tests/night.cjs` with Playwright and Chrome to check lighting and recovery.
+
 ## Weiße Elster and Karl-Heine-Kanal
 
 [Canal arch](https://leipzig-network-v3.vercel.app/?view=canal) · [Könneritzbrücke](https://leipzig-network-v3.vercel.app/?view=elster) · [Rail bridge](https://leipzig-network-v3.vercel.app/?view=viaduct) · [Karl-Heine-Bogen](https://leipzig-network-v3.vercel.app/?view=bogen)
