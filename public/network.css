@@ -205,3 +205,123 @@ body.clean #fleetBar{display:none}
 #fleetJob{display:flex;align-items:center;gap:6px;margin-bottom:3px}
 #fleetJob #fleetTask{flex:1;line-height:1.28}
 #fleetBar #watchJob{color:#ffdc76;flex:none;border:1px solid #ffcf323d;padding:0 8px;background:#ffcf3210;min-height:33px;font-size:12px}
+
+/* Street controls stay at the edges. Keep the primary choices one tap away. */
+.startPace,#pace,#exTools{display:flex;gap:4px}
+#body3 .startPace button{flex:1;background:#ffcf32;color:#142332;min-height:39px}
+#body3 #kickoff{width:100%;margin-top:7px;justify-content:space-between;background:#225343;color:#f0fff2}
+#kickoff small{color:#bbf6d2;font-size:12px}
+#networkPanel .top3 h2{flex:1}
+#networkPanel .size3{display:none;width:36px;margin-right:6px;min-height:32px;font-size:18px}
+#motion,body:not(.riding) #exLabel,body.riding #pace,body.riding #exTools,body.clean :is(#pace,#exTools){display:none!important}
+body.glass #exBar,body.glass #motion,body.glass #exGarage,body.glass #exMenu,#matchStrip{
+ background:#14212df2;color:#fff;box-shadow:0 4px 14px #06192d32;border:1px solid #ffffff25;border-radius:14px
+}
+body.glass #exBar{flex-wrap:wrap;width:max-content;max-width:calc(100vw - 14px);padding:4px;gap:4px}
+body.glass #exBar button,body.glass #motion button,body.glass #exGarage .veh button,body.glass #exMenu button,#matchStrip button{
+ font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:0;background:#ffffff10;color:#fff;border-radius:9px;min-height:37px;cursor:pointer;padding:0 10px
+}
+body.glass #exMenu small,body.glass #exGarage :is(.ttl,small){color:#c6d6e5}
+body.glass #exGarage .veh button{padding:4px 1px;min-width:0;font-size:11px;overflow-wrap:anywhere}
+body.glass #exGarage button.on{box-shadow:0 0 0 2px var(--signal) inset}
+#exTools{flex-basis:100%}
+body.glass #exTools button{flex:1}
+body.glass #exBar :is(#exMore,#exClean,#exExit){font-size:17px;width:37px;padding:0}
+body.glass #exBar #exExit{font-size:23px}
+body.glass #exBar #pace button[aria-pressed=true],body.glass #exBar #exMore[aria-expanded=true],body.glass #motion button{
+ background:var(--signal);color:var(--navy)
+}
+body.glass #motion #exGo[aria-pressed=true]{background:#e45244;color:white}
+body.exploring:not(.clean):not(.riding) #motion{
+ display:flex!important;position:fixed;right:58px;bottom:100px;align-items:center;gap:8px;z-index:5;padding:4px 4px 4px 10px;font:600 12px system-ui;font-variant-numeric:tabular-nums
+}
+body.glass #exPad{background:#10233657;border:2px solid #fff9;box-shadow:0 2px 10px #0002}
+body.glass #exPad .knob{background:#162639de;border:2px solid #fff9}
+body.glass #exPad.held .knob{background:#ffcf32}
+body.glass #exPad .tick{color:#fff}
+#fleetBar #fleetFold{display:flex;gap:6px;justify-content:flex-start;align-items:center;min-height:34px;background:none;padding:0;text-align:left}
+#fleetFold span{color:var(--signal)}
+#fleetBar.brief :is(#fleetBase,#fleetViews){display:none}
+#fleetBar.brief{padding:2px 8px 4px}
+#fleetBar.brief header,#fleetBar.brief #fleetJob{margin:0}
+#fleetBar.brief #fleetTask{font-size:12px;padding:0 3px}
+#fleetBar #fleetStop{min-height:34px}
+@media(max-width:700px),(max-height:500px){
+ body.glass #networkPanel:not(.tall){max-height:min(50dvh,calc(100dvh - 161px))}
+ body.glass #networkPanel.tall{max-height:calc(100dvh - 108px)}
+ #networkPanel .size3{display:flex}
+ #networkPanel .top3{padding:6px 9px}
+ body.glass #networkPanel h2{font-size:16px}
+ #networkPanel #body3{padding:6px 11px 12px}
+ body.glass #networkPanel button.tripTicket{padding:9px 7px;margin:4px 0}
+ body.glass #controls :is(#hist,.ticks,#date,#sched),body.glass #controls #row .lbl{display:none}
+ body.glass #controls{padding:4px 7px}
+ body.glass #controls #slider{height:12px;margin:2px 0}
+ body.glass #modes{bottom:71px}
+ body.glass #modes button{min-height:30px;font-size:11px}
+ body.glass:is(.railFollow,.serviceFollow,.matchOn) #head :is(.brand,.tools),body.glass:is(.railFollow,.serviceFollow,.matchOn) #modes{display:none!important}
+ body.glass:is(.railFollow,.serviceFollow,.matchOn) #head{padding:3px 4px}
+ body.glass:is(.railFollow,.serviceFollow,.matchOn) #head #tabs3{margin:0;padding:0}
+ body.glass:is(.railFollow,.serviceFollow,.matchOn) #controls #slider{display:none}
+ #fleetBar{max-width:calc(100vw - 14px);width:340px}
+ #fleetBar.brief{width:min(325px,calc(100vw - 14px))}
+ body.glass #card.tripCard{position:fixed;top:104px;left:7px;width:min(320px,calc(100vw - 14px));transform:none!important;padding:7px 10px;z-index:5}
+ body.glass.railFollow #card.tripCard{top:54px}
+ #card.tripCard::after,#card.tripCard #cardBody{display:none}
+ #card.tripCard h2,#card.tripCard p{padding-right:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.35;margin:0}
+ body.glass #card.tripCard .ctl{font-size:12px;min-height:32px;padding:3px 7px;margin-top:4px!important}
+ body.glass #exBar{top:max(7px,env(safe-area-inset-top))!important;left:7px;bottom:auto!important;transform:none;padding:3px;gap:3px}
+ body.glass:not(.riding):not(.clean) #exBar{width:min(360px,calc(100vw - 14px))}
+ #pace{flex:1;gap:2px}
+ body.glass #exBar #exTools button{font-size:12px;padding:0 3px;white-space:nowrap;flex:auto}
+ body.glass #exBar #pace button{padding:0 3px;flex:1;min-width:0;font-size:13px}
+ body.glass #exBar :is(#exMore,#exClean,#exExit){width:35px}
+ body.glass.exploring #exPad{bottom:max(28px,env(safe-area-inset-bottom))!important;left:13px;width:112px;height:112px}
+ body.glass.exploring:not(.riding) #controls{display:none}
+ body.glass.exploring #motion{bottom:max(31px,env(safe-area-inset-bottom));right:52px}
+ body.glass.exploring #exGarage{max-height:calc(100dvh - 129px);overflow:auto;z-index:8}
+ body.glass.exploring #exDo{max-height:38dvh;overflow:auto}
+ body.glass.exploring .maplibregl-ctrl-bottom-right{bottom:16px!important}
+ body.glass.riding .maplibregl-ctrl-bottom-right{bottom:61px!important}
+ body.glass.exploring #fbMap{display:none}
+ body.glass #searchPanel ul{max-height:min(41dvh,350px)}
+ body.glass:is(.railFollow,.serviceFollow,.matchOn) #tabs3 button:last-child{background:none;color:white;font-weight:550}
+ body.glass.exploring #exDo.chip .open{font-size:13px}
+ body.glass.riding #controls{bottom:6px}
+ body.glass #layers,body.glass #sky,body.glass #about,body.glass #adCard.fb{max-height:min(58dvh,calc(100dvh - 114px))}
+}
+@media(max-height:500px){
+ body.glass #head{left:6px;top:5px;width:min(355px,53vw);padding:4px 6px}
+ body.glass #head #tabs3{margin-top:3px}
+ body.glass #networkPanel:not(.tall),body.glass #networkPanel.tall,body.glass :is(#layers,#sky,#about,#adCard.fb){top:90px;left:6px;right:auto;width:min(365px,55vw);max-height:calc(100dvh - 99px)}
+ body.glass #networkPanel.tall{max-height:calc(100dvh - 99px);width:min(560px,85vw)}
+ body.glass #controls{width:min(380px,65vw);left:auto;right:50px;transform:none;bottom:5px}
+ body.glass #controls #slider{display:none}
+ body.glass #card.tripCard,body.glass.railFollow #card.tripCard{top:6px;left:auto;right:8px;width:min(310px,42vw)}
+ body.glass #fleetBar{left:7px!important;top:51px!important}
+}
+#matchStrip:not([hidden]){position:fixed;top:147px;left:16px;display:flex;align-items:center;padding:5px 7px;gap:8px;z-index:6;font:600 13px system-ui}
+#matchStrip span{padding:3px 4px;border-bottom:3px solid #fe5555}
+#matchStrip .away{border-color:#509aff}
+#matchStrip strong{color:var(--signal);font-variant-numeric:tabular-nums}
+#matchStrip small{color:#c3d5e0;min-width:52px}
+#matchStrip .exit{font-size:21px}
+@media(max-width:700px),(max-height:500px){
+ #matchStrip:not([hidden]){top:55px;left:7px;gap:5px;font-size:12px}
+ #matchStrip button{padding:0 8px}
+}
+
+body.matchOn .landmark,body.matchOn .ex-ctrl{display:none!important}
+body.glass #exBar button:hover,body.glass #exMenu button:hover{background:#ffffff26}
+body.glass #exBar #exClean{color:white}
+@media(max-width:700px),(max-height:500px){
+ body.glass #networkPanel.tall{max-height:calc(100dvh - 113px)}
+ body.glass #controls #sched{display:none!important}
+ body.glass #controls #speed{min-width:40px}
+ body.glass #controls #row{gap:4px}
+ body.glass #controls #row .ctl{flex-shrink:0}
+ body.glass #controls #slider{max-height:12px}
+ body.glass #head #tabs3 button[aria-expanded=true]{background:var(--signal);color:var(--navy)}
+ body.glass #head #tabs3:has([aria-expanded=true]) button:last-child[aria-expanded=false]{background:none;color:white}
+ body.glass .panel:is(#layers,#about,#sky){max-height:54dvh}
+}

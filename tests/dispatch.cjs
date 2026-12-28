@@ -55,6 +55,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  },{before,off});
  console.log('reacquired',result,errors.slice(0,2));
  assert(result.id==='RTW-01'&&result.distance>100&&result.error<9);
+ if(await p.locator("#fleetBar.brief").count())await p.click("#fleetFold");
  await p.locator('#fleetBase').click();
  await p.waitForFunction(()=>!map.isMoving()&&document.getElementById('fleetPin'));
  assert(await p.evaluate(()=>{const u=Dispatch.units[0];return map.getCenter().distanceTo({lng:u.lon,lat:u.lat})<2}));

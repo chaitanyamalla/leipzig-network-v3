@@ -400,7 +400,7 @@
   #exDo .shut{position:absolute;top:0;right:0;width:36px;height:34px;padding:0;border:0!important;background:none!important;font-size:13px;color:#66728a;border-radius:12px}
   #exDo .t{padding-right:30px} #exDo .shut + .b{padding-right:30px;margin-top:0}
   #exDo.chip{width:auto;min-width:0;padding:0} #exDo .open{display:block;border:0;background:none!important;padding:8px 11px;font-size:16px;line-height:1.2} #exDo .open i{font-style:normal;font-size:10px;margin-left:4px;opacity:.6}
-  #exBar.fold #exSit,#exBar.fold #exSelfie,#exBar.fold #exPhoto,#exBar.fold #exStyle,#exBar.fold #exRun,#exBar.fold #exSwap{display:none!important}
+  #exBar.fold #exTools{display:none}
   body.clean .panel:not(#exBar):not(#photoDlg), body.clean .maplibregl-ctrl-bottom-right, body.clean #badges, body.clean #exBar button:not(#exClean), body.clean #exLabel{display:none!important}
   /* the camera has its own button on the map; on board only: line (opens the panel), full screen, leave */
   #exPhoto, body.riding #exMore, body.riding #exDo.chip{display:none!important}
@@ -539,12 +539,14 @@ try{
   <button class="ctl" id="rideBtn" style="margin-top:8px">🪟 Ride inside</button>
 </section>
 
-<div class="panel" id="exMenu"><b>Explore the city in 3D</b>
-  <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
-  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel to move, drag the picture to turn.</small>
-  <small>To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.</small></div>
-<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to turn · Esc</span>
-  <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exMore">⋯</button><button id="exClean">⛶</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
+<div class="panel" id="exMenu"><div class="row"><button data-ex="walk">Walk</button><button data-ex="run">Run</button><button data-ex="car">Drive</button></div><small id="exHint"></small></div>
+<div class="panel fold" id="exBar">
+  <span id="exLabel"></span>
+  <div id="pace"><button id="exWalk">Walk</button><button id="exRun">Run</button><button id="exSwap">Drive</button></div>
+  <button id="exMore">•••</button><button id="exClean">⛶</button><button id="exExit">×</button>
+  <div id="exTools"><button id="exEye"></button><button id="exSit"></button><button id="exSelfie"></button><button id="exPhoto"></button><button id="exStyle"></button></div>
+</div>
+<div id="motion"><output id="paceValue"></output><button id="exGo"></button></div>
 <div class="panel" id="exDo"></div><div id="exToast" role="status"></div><div id="flash"></div>
 <div id="photoDlg"><div class="ph"><img id="phImg" alt="Photo"><div class="row"><button id="phShare" class="main"></button><button id="phSave"></button><button id="phCopy"></button><button id="phClose"></button></div><small id="phNote"></small></div></div>
 <div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
@@ -2171,14 +2173,15 @@ function exStep(dt){
   // keys (on/off) plus the thumb wheel (how far it is pushed: -1 .. 1)
   const k = EX.keys, walk = EX.mode === "walk", st = EX.stick;
   // The wheel (or keys) moves: ahead, back, left, right as seen on the screen. Only a drag turns the view.
-  const fwd = clamp(k.up - k.down + st.y, -1, 1), side = clamp(k.right - k.left + st.x, -1, 1), push = Math.min(1, Math.hypot(fwd, side));
+  if(EX.auto&&(k.down||st.y<-.12||EX.wait||EX.sit||EX.ride))autoMove(false);
+  const fwd = clamp((EX.auto?1:k.up) - k.down + st.y, -1, 1), side = clamp(k.right - k.left + st.x, -1, 1), push = Math.min(1, Math.hypot(fwd, side));
   const h0 = EX.heading, viewBrg = EX.camBrg + EX.look.brg, angTo = b => ((b - EX.heading + 900) % 360 + 360) % 360 - 180;
   // on foot "ahead" is where you look; a car is steered from behind the wheel, looking around does not turn it
   const goal = push ? (walk ? viewBrg : EX.heading) + Math.atan2(side, fwd)*180/Math.PI : 0;
   if (walk){
-    const run = EX.run || Math.hypot(st.x, st.y) > 0.9;   // the wheel pushed to the edge: jog
-    const target = push ? (run ? 4.3 : 1.7)*Math.min(1, push/0.6) : 0;
-    EX.speed += clamp(target - EX.speed, -9*dt, 9*dt);
+    const run=EX.run||EX.shift;
+    const target = push ? (run ? 7.2 : 2.8)*Math.min(1,push/.78) : 0;
+    EX.speed += clamp(target - EX.speed, -23*dt, 16*dt);
     if (push){ EX.moveBrg = goal; EX.heading += angTo(goal)*Math.min(1, dt*12); }      // the person turns to where they walk
   } else {
     // a car cannot go sideways: it steers until it drives that way; straight back is reverse gear
@@ -2206,9 +2209,13 @@ function exStep(dt){
     if (stuck || !exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return true; }
     return false;
   };
-  if (d && !tryMove(dx, dy)){
-    if (tryMove(dx, 0) || tryMove(0, dy)){ if (!walk) EX.speed *= 0.9; }   // slide along the wall
-    else EX.speed = walk ? 0 : -EX.speed*0.2;                            // bump
+  // Sample the whole path on slow frames, including a fast sprint.
+  const steps=Math.ceil(Math.abs(d)/(walk?.32:.82));
+  for(let i=0;i<steps;i++){
+    if(tryMove(dx/steps,dy/steps))continue;
+    if(EX.auto){autoMove(false);EX.speed=0;break}
+    if (tryMove(dx/steps, 0) || tryMove(0, dy/steps)){ if (!walk) EX.speed *= 0.9; }   // slide along the wall
+    else {EX.speed = walk ? 0 : -EX.speed*0.2;break}                            // bump
   }
   // a tram or bus moving into us pushes us aside (never through it)
   for (const [lo, la, r] of exCircles(EX.lon, EX.lat, EX.heading)){
@@ -2221,7 +2228,9 @@ function exStep(dt){
     [EX.lon,EX.lat]=cityFocus(EX.lon+ex/kx,EX.lat+ny/ky);
     if (!walk) EX.speed *= 0.5;
   }
-  EX.phase += EX.speed*dt*(walk ? 3.4 : 2.2);
+  EX.phase+=dt*(walk?Math.min(12.6,EX.speed*2.85):EX.speed*2.2);
+  const speed=Math.round(Math.abs(EX.speed)*3.6);
+  if(speed!==EX.shownSpeed){EX.shownSpeed=speed;$("paceValue").textContent=speed+" km/h"}
   // on foot only a drag turns the camera. In a car it swings back behind the car while driving: at once when you did
   // not touch the view, a few seconds after a drag. Standing still, the view stays where you left it.
   if (!walk && Math.abs(EX.speed) > 0.8 && !EX.look.drag){
@@ -2334,8 +2343,8 @@ function buildAvatars(scene){
 }
 function placeAvatar(models, o, m0){
   const key = EX.mode === "walk" ? "walk" : EX.vtype;
-  for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && !EX.ride && k === key;
-  if (!EX.on || EX.ride) return null;
+  for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && !EX.ride && !EX.eyes && k === key;
+  if (!EX.on || EX.ride || EX.eyes) return null;
   const m = models[key], spec = EX.mode === "walk" ? {scale:1.04} : VEH[key];
   m.paint.color.set(exColor());
   const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
@@ -2361,12 +2370,38 @@ function placeAvatar(models, o, m0){
   return [m, key, k];
 }
 /* ---- start / stop, HUD, garage ---- */
+function autoMove(on){
+  EX.auto=on;
+  const b=$("exGo");
+  b.textContent=on?(LANG==="de"?"Stopp":"Stop"):(LANG==="de"?"Vorwärts":"Go");
+  b.setAttribute("aria-pressed",String(on));
+}
+$("exGo").onclick=()=>{
+  if(EX.auto){EX.speed=0;autoMove(false)}
+  else{standUp();EX.selfie=false;EX.wait=null;autoMove(true);updateExHUD()}
+};
+function showPace(){
+  const de=LANG==="de",active=EX.mode==="car"?2:EX.run||EX.shift?1:0;
+  ["exWalk","exRun","exSwap"].forEach((id,i)=>{
+    const label=(de?["Gehen","Laufen","Fahren"]:["Walk","Run","Drive"])[i];
+    $(id).textContent=label;$(id).setAttribute("aria-pressed",String(active===i));
+    document.querySelectorAll("#exMenu button")[i].textContent=label;
+  });
+  $("exHint").textContent=de?"Steuern mit Stick oder WASD. Vorwärts hält das Tempo. Zum Umsehen ziehen.":"Steer with the stick or WASD. Tap Go to keep moving. Drag to look around.";
+}
 function startExplore(mode){
+  if(window.Match)Match.close();
+  const running=mode==="run";
+  if(running)mode="walk";
+  EX.run=running;EX.shift=false;
+  autoMove(false);EX.shownSpeed=null;$("paceValue").textContent="0 km/h";
+  $("exGarage").style.display="none";
   if(fleetWatch)stopFleet();
   if (map.getZoom() < EX_MIN_ZOOM) map.jumpTo({zoom:17.6, pitch:60});              // from the overview: go down to the street first
   $("exMenu").style.display = "none";
   document.body.classList.add("exploring");
   const first = !EX.on;
+  if(first){EX.eyes=false;EX.doShut=innerWidth<=700||innerHeight<501;$("exBar").classList.add("fold")}
   EX.mode = mode; EX.steer=0; EX.speed = 0; EX.esc = null;
   if (first){
     const c = map.getCenter();
@@ -2413,7 +2448,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
 }
 function stopExplore(){
   if (!EX.on) return;
-  document.body.classList.remove("exploring");
+  autoMove(false);EX.shift=false;document.body.classList.remove("exploring");
   EX.on = false; cleanView(false); EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
   EX.ride = EX.wait = EX.sit = EX.sight = EX.esc = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
@@ -2427,12 +2462,9 @@ function stopExplore(){
 }
 function updateExHUD(){
   const walk = EX.mode === "walk", v = VEH[EX.vtype], de = (typeof LANG !== "undefined" && LANG === "de");
-  $("exLabel").innerHTML = walk ? `<span class="txt">🚶 ${de ? "Zu Fuß" : "Walking"}</span>`
-                                 : `${v.icon}<span class="txt"> ${de ? v.de : v.name} ·</span> ${v.kmh} km/h`;
-  $("exRun").style.display = walk ? "" : "none";
-  $("exSwap").innerHTML = walk ? `<span class="ic">🚗</span><span class="txt"> ${de ? "Fahren" : "Drive"}</span>`
-                               : `<span class="ic">🚶</span><span class="txt"> ${de ? "Gehen" : "Walk"}</span>`;
-  $("exStyle").innerHTML = walk ? "🎨" : `<span class="ic">🎨</span><span class="txt"> Garage</span>`;
+  showPace();autoMove(!!EX.auto);
+  $("exLabel").textContent="";
+  $("exStyle").textContent=walk?(de?"Farbe":"Colour"):"Garage";
   // garage: vehicles (driving only) and colours
   $("exVehWrap").style.display = walk ? "none" : "";
   const vb = $("exVeh"); vb.innerHTML = "";
@@ -2470,7 +2502,7 @@ function cycleAvatar(){                    // tap on the avatar: next vehicle / 
 }
 function placeExUI(){
   const ctr = $("controls").getBoundingClientRect(), bar = $("exBar"), gar = $("exGarage");
-  if (innerWidth > 700 && !EX.ride){       // keep cab instruments unobstructed during rides
+  if (innerWidth > 700 && innerHeight>500 && !EX.ride){       // keep cab instruments unobstructed during rides
     bar.style.top = "auto"; bar.style.bottom = Math.round(innerHeight - ctr.top + 10) + "px";
     gar.style.top = "auto"; gar.style.bottom = Math.round(innerHeight - ctr.top + 10 + bar.offsetHeight + 8) + "px";
   } else {                                 // phone: under the header
@@ -2492,7 +2524,7 @@ class ExploreControl {
       if (EX.on){ stopExplore(); return; }
       const m = $("exMenu"), r = box.getBoundingClientRect();
       if (m.style.display === "block"){ m.style.display = "none"; return; }
-      m.style.display = "block";
+      showPace();m.style.display = "block";
       m.style.top = Math.max(8, Math.round(r.top + r.height/2 - m.offsetHeight/2)) + "px";
       m.style.left = Math.max(8, Math.round(r.left - m.offsetWidth - 8)) + "px";
     };
@@ -2515,8 +2547,13 @@ document.addEventListener("pointerdown", e => {
   if (!$("exGarage").contains(e.target) && e.target.id !== "exStyle") $("exGarage").style.display = "none";
 });
 $("exExit").onclick = stopExplore;
-$("exSwap").onclick = () => startExplore(EX.mode === "walk" ? "car" : "walk");
-$("exRun").onclick = () => { EX.run = !EX.run; $("exRun").classList.toggle("on", EX.run); };
+for(const [id,mode] of [["exSwap","car"],["exWalk","walk"],["exRun","run"]]){
+  $(id).onclick=()=>{
+    if((mode==="car")!==(EX.mode==="car"))startExplore(mode);
+    else if(mode!=="car"){EX.run=mode==="run";showPace()}
+    else $("exStyle").click();
+  };
+}
 $("exStyle").onclick = () => {
   const g = $("exGarage"); g.style.display = g.style.display === "block" ? "none" : "block";
   updateExHUD(); placeExUI();
@@ -2555,14 +2592,20 @@ const EX_KEYS = {ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLe
 addEventListener("keydown", e => {
   if (!EX.on || e.target.closest?.("input,select,textarea")) return;
   if (e.key === "Escape"){ if ($("photoDlg").style.display === "grid") $("phClose").click(); else if (document.body.classList.contains("clean")) cleanView(false); else stopExplore(); return; }
-  if (e.key === "Shift"){ EX.run = true; $("exRun").classList.add("on"); }
+  if(e.key==="Shift"&&!EX.shift){EX.shift=true;showPace()}
   const k = EX_KEYS[e.code]; if (k){ EX.keys[k] = 1; e.preventDefault(); }
 });
 addEventListener("keyup", e => {
-  if (e.key === "Shift"){ EX.run = false; $("exRun").classList.remove("on"); }
+  if(e.key==="Shift"&&EX.shift){EX.shift=false;showPace()}
   const k = EX_KEYS[e.code]; if (k) EX.keys[k] = 0;
 });
-addEventListener("blur", () => { for (const k in EX.keys) EX.keys[k] = 0; });
+function haltTravel(){
+  if(!EX.on)return;
+  EX.shift=false;autoMove(false);EX.speed=0;showPace();exWheelRelease();
+  for(const k in EX.keys)EX.keys[k]=0;
+}
+addEventListener("blur",haltTravel);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)haltTravel()});
 // the thumb wheel: the knob follows the thumb within the ring; its offset is the input
 // (a small dead zone in the middle), and it springs back to the centre when let go
 function exWheelRelease(){
@@ -3479,6 +3522,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function positionCard(){
   const card = $("card");
   if (card.style.display !== "block") return;
+  card.classList.toggle("tripCard",!!state.selected);
+  document.body.classList.toggle("railFollow",!!state.follow);
   let ll = null;
   if (state.selected){ const p = positionNow(state.selected); ll = p ? [p.lon, p.lat] : card._ll; }
   else if (selectedStop) ll = [selectedStop.lon, selectedStop.lat];
@@ -5526,6 +5571,7 @@ function tickBody(ts){
   // but let the user pinch/rotate without fighting them.
   camZoomMode();
   if(fleetWatch)trackFleet(dt);
+  if(window.Match)Match.track(dt,ts);
   if (state.follow && state.selected && ts > followFrom && !map.isMoving()){
     const pos = positionNow(state.selected);
     if (pos) map.jumpTo({center:[pos.lon, pos.lat], ...camZoomStep(dt)});
@@ -5579,6 +5625,7 @@ function renderVehicles(ts, dt){
 }
 
 function select(trip){
+  if(window.Match)Match.close();
   if(fleetWatch)stopFleet();
   state.selected = trip; state.follow = false; selectedStop = null;
   $("followBtn").style.display = $("rideBtn").style.display = "";
@@ -5623,6 +5670,7 @@ function updateCard(trip, pos){
 function deselect(){
   if(fleetWatch)stopFleet();
   state.selected = null; state.follow = false; selectedStop = null;
+  document.body.classList.remove("railFollow");
   $("card").style.display = "none";
   map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
   LINES3D.sel = null;
@@ -5811,6 +5859,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="extras.js"></script>
 <script src="stations3d.js"></script>
 <script src="journeys.js"></script>
+<script src="match.js"></script>
 <script src="network.js"></script>
 </body>
 </html>

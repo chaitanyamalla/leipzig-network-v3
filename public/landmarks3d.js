@@ -545,13 +545,34 @@ const BUILD = {
     K.at(B.c[0], B.c[1], a);
     const band = (p, q, col, flip) => { for (let i = 0; i < n; i++){ const v = [pt(...p, i), pt(...p, i + 1), pt(...q, i + 1), pt(...q, i)]; if (flip) K.quad(v[1], v[0], v[3], v[2], col); else K.quad(...v, col); } };
     band([X, Y, 0], [X, Y, 9], H("#8a9183")); band([X, Y, 9], [X*0.94, Y*0.93, 10], H("#7da061")); band([X*0.90, Y*0.88, 10], [X*0.90, Y*0.88, 34], H("#cfd6da"));
-    band([X*0.90, Y*0.88, 34], [X*0.74, Y*0.72, 25], H("#c8443f")); band([X*0.74, Y*0.72, 25], [X*0.73, Y*0.71, 20], H("#dfe3e6")); band([X*0.73, Y*0.71, 20], [62, 43, 2.2], H("#d9dde0"));
-    band([X*0.90, Y*0.88, 34], [X*0.93, Y*0.91, 43], H("#e6eaec")); band([X*0.93, Y*0.91, 43], [X*0.60, Y*0.56, 39], H("#eef1f2")); band([X*0.93, Y*0.91, 42.6], [X*0.60, Y*0.56, 38.6], H("#aab2b8"), true);
-    for (let i = 0; i < n; i += 4) K.bar(pt(X*0.95, Y*0.93, 0, i), pt(X*0.90, Y*0.88, 50, i), 1.1, H("#f3f5f6"));
+    band([X*0.90, Y*0.88, 34], [X*0.74, Y*0.72, 25], H("#c8443f")); band([X*0.74, Y*0.72, 25], [X*0.73, Y*0.71, 20], H("#dfe3e6"));
     K.box(0, 0, 124, 86, 0, 2.1, H("#5f9a4c")); for (let i = 0; i < 10; i += 2) K.box(-47.25 + i*10.5, 0, 10.5, 68, 2.1, 2.16, H("#6cab56"));
     const ln = (x, y, lx, ly) => K.box(x, y, lx, ly, 2.16, 2.22, H("#f5f7f2")); ln(0, 34, 105, 0.4); ln(0, -34, 105, 0.4); ln(52.5, 0, 0.4, 68); ln(-52.5, 0, 0.4, 68); ln(0, 0, 0.4, 68);
     for (const s of [1, -1]){ ln(s*36, 0, 0.4, 40.3); ln(s*44.2, 20.1, 16.5, 0.4); ln(s*44.2, -20.1, 16.5, 0.4); K.box(s*53, 0, 0.3, 7.3, 4.5, 4.7, H("#ffffff")); K.box(s*53, 3.6, 0.3, 0.3, 2.1, 4.6, H("#ffffff")); K.box(s*53, -3.6, 0.3, 0.3, 2.1, 4.6, H("#ffffff")); }
     for (let i = 0; i < 24; i++){ const w = k => k/24*2*Math.PI, q = (r, k) => [Math.cos(w(k))*r, Math.sin(w(k))*r, 2.23]; K.quad(q(8.9, i), q(9.3, i), q(9.3, i + 1), q(8.9, i + 1), H("#f5f7f2")); }
+    for(const sign of [-1,1]){
+      ln(sign*47,0,.24,18.3);
+      for(const side of [-1,1]){
+        ln(sign*49.75,side*9.15,5.5,.24);
+        const y=side*3.6;
+        for(let l=0;l<=7;l++)K.bar([sign*53,y,2.25+l*.31],[sign*54.75,y,2.25+l*.31],.04,H("#eaf3f3"));
+        K.bar([sign*54.75,y,2.24],[sign*54.75,y,4.45],.09,H("#eeeeee"));
+      }
+      for(let l=0;l<=20;l++){
+        const y=-3.6+l*.36;
+        K.bar([sign*54.75,y,2.26],[sign*54.75,y,4.45],.046,H("#f4f4ef"));
+      }
+    }
+    // Aisles and rows in the lower bowl remain visible from the match camera.
+    const row=(f,i)=>pt(62+(X*.73-62)*f,43+(Y*.71-43)*f,2.32+17.8*f,i);
+    for(let j=0;j<20;j++)for(let i=0;i<n;i++){
+      const lo=j/20,hi=(j+1)/20;
+      const col=H(i%6===0?"#8994a1":j===10?"#ececf0":(i+j)%3===0?"#415b7a":"#324564");
+      K.quad(row(lo,i),row(hi,i),row(hi,i+1),row(lo,i+1),col);
+    }
+    K.noRoof=K.P.length/3;
+    band([X*0.90, Y*0.88, 34], [X*0.93, Y*0.91, 43], H("#e6eaec")); band([X*0.93, Y*0.91, 43], [X*0.60, Y*0.56, 39], H("#eef1f2")); band([X*0.93, Y*0.91, 42.6], [X*0.60, Y*0.56, 38.6], H("#aab2b8"), true);
+    for (let i = 0; i < n; i += 4) K.bar(pt(X*0.95, Y*0.93, 0, i), pt(X*0.90, Y*0.88, 50, i), 1.1, H("#f3f5f6"));
     K.at(0, 0);
   },
   panometer(K, L){
@@ -657,7 +678,7 @@ function placeLandmarks(layer, o, m0){
     if (near && !M && !built){
       const K = new Kit(); built = true;                                           // one per frame
       try { BUILD[k](K, L); } catch (e){ console.warn("landmark " + k, e); }
-      M = new THREE.Mesh(K.geometry(), layer.mat); if(K.dial)stationClock(M,K.dial); if(k==="volki"&&GARDEN.grid)M.add(GARDEN.groundMesh()); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
+      M = new THREE.Mesh(K.geometry(), layer.mat); if(K.noRoof)M.noRoof=K.noRoof; if(K.dial)stationClock(M,K.dial); if(k==="volki"&&GARDEN.grid)M.add(GARDEN.groundMesh()); M.frustumCulled = false; M.matrixAutoUpdate = false; layer.scene.add(M); LANDS.meshes.set(k, M);
       map.triggerRepaint();
     }
     if (!M) continue;
@@ -668,5 +689,6 @@ function placeLandmarks(layer, o, m0){
       M.hands[1].rotation.z=-Math.PI*2*(state.t%3600)/3600;
     }
     const s = L.G.m/m0; M.matrix.makeScale(s,s,s).setPosition(x,y,0);
+    if(k==="arena"&&window.Match)Match.draw(M,x,y);
   }
 }

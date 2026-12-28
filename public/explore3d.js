@@ -65,6 +65,13 @@ function exCamera(dt, view){
   if (FZ.target !== null){ FZ.target = clamp(FZ.target, ...camRange()); CAMX.vz += (FZ.target - CAMX.vz)*Math.min(1, dt*10); if (Math.abs(FZ.target - CAMX.vz) < 0.004){ CAMX.vz = FZ.target; FZ.target = null; } }
   const sit = !!EX.sit, dist = exBaseDist()*2**(20 - CAMX.vz), b = view*Math.PI/180, k = exK(EX.lat), head = sit ? 1.05 : EX.mode === "walk" ? 1.55 : 1.2;
   const shaft = entranceIn(), elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch + shaftTilt(shaft, view, dist, dt), 2, 74)*Math.PI/180, zb = exZ() + wetZ();
+  if(EX.eyes){
+    POV.near=.23;
+    const eye=sit?EX.sit.h+.8:EX.mode==="walk"?1.68:1.4;
+    const fov=clamp((innerWidth<innerHeight?72:62)*2**((20-CAMX.vz)*.35),36,82);
+    povCamera(EX.lon,EX.lat,zb+eye,view,83+EX.look.pitch,fov,EX.look.pitch);
+    return;
+  }
   // keep the camera out of the walls behind us
   let back = dist*Math.cos(elev);
   if (back < 40) for (let d = 0.8; d < back; d += 0.5){
@@ -152,7 +159,7 @@ function goToSight(s, then){
 
 /* ---------------- sitting ---------------- */
 function nearestBench(max){ let best = null; for (const s of SIGHTS) for (const b of s.benches || []){ const d = Math.hypot((b.lon - EX.lon)*C_KX, (b.lat - EX.lat)*C_KY); if (d < max && (!best || d < best.d)) best = {b, d}; } return best && best.b; }
-function sitDown(){
+function sitDown(){ autoMove(false);
   if (!EX.on || EX.mode !== "walk" || EX.ride) return;
   const b = nearestBench(9); EX.speed = 0;
   if (b){ const h = b.brg*Math.PI/180; EX.lon = b.lon; EX.lat = b.lat; EX.heading = b.brg; EX.sit = {h:0.60}; EX.lon -= Math.sin(h)*0.02/C_KX; }
@@ -162,7 +169,7 @@ function sitDown(){
 function standUp(){ if (!EX.sit) return; const b = nearestBench(1); EX.sit = null; if (b){ const h = b.brg*Math.PI/180; EX.lon += Math.sin(h)*0.9/C_KX; EX.lat += Math.cos(h)*0.9/C_KY; } updateExHUD(); }
 function waveNow(){ EX.wave = true; clearTimeout(waveNow.t); waveNow.t = setTimeout(() => { EX.wave = false; repaint(); }, 4000); }
 // turn round to the camera and wave: the sight is behind you in the picture
-function selfie(){ if (EX.ride) return; EX.selfie = !EX.selfie; EX.speed = 0; if (EX.selfie){ CAMX.vz = Math.max(CAMX.vz, 21); waveNow(); } updateExHUD(); repaint(); }
+function selfie(){ autoMove(false); if (EX.ride) return; EX.eyes=false; EX.selfie = !EX.selfie; EX.speed = 0; if (EX.selfie){ CAMX.vz = Math.max(CAMX.vz, 21); waveNow(); } updateExHUD(); repaint(); }
 
 /* ---------------- rides ---------------- */
 const RIDE_SEATS = {right:["Window seat, right", "Fensterplatz rechts"], left:["Window seat, left", "Fensterplatz links"], front:["Front view", "Blick nach vorn"], aisle:["Standing in the aisle", "Stehplatz im Gang"]};
@@ -181,10 +188,11 @@ function stopsNear(max = 45, below){                   // below: only the trains
   const per = new Set(); return deps.filter(q => { const k = q.type + q.line + q.headsign; if (per.has(k)) return false; per.add(k); return true; }).slice(0, innerWidth <= 700 ? 3 : 4);
 }
 const stopIdx = (trip, e) => trip.stops.findIndex(s => s[4] === e.name && !s.border && `${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}` === e.key);
-function waitFor(dep){ EX.knows = true; standUp(); EX.selfie = false; const i = Math.max(0, stopIdx(dep.trip, dep.stop)); EX.wait = {trip:dep.trip, i, name:dep.stop.name, line:dep.line, type:dep.type, headsign:dep.headsign}; state.playing = true; $("play").textContent = "❚❚"; EX.panelAt = 0; repaint(); }
+function waitFor(dep){ autoMove(false);EX.doShut=false; EX.knows = true; standUp(); EX.selfie = false; const i = Math.max(0, stopIdx(dep.trip, dep.stop)); EX.wait = {trip:dep.trip, i, name:dep.stop.name, line:dep.line, type:dep.type, headsign:dep.headsign}; state.playing = true; $("play").textContent = "❚❚"; EX.panelAt = 0; repaint(); }
 function skipWait(){ const w = EX.wait; if (!w) return; const s = w.trip.stops[w.i]; stopLive(); state.t = Math.max(state.t, s[0] - (w.i ? 9 : 0)); if (state.speed > 5){ state.speed = 1; $("speed").value = "1"; } state.playing = true; drawHistogram(); repaint(); }
 function board(trip){
   standUp(); EX.wait = null; EX.speed = 0; EX.selfie = false; EX.sight = null;
+  autoMove(false);EX.doShut=innerWidth<=700||innerHeight<501;
   EX.ride = {trip, seat:"front", yaw:0, brg:null, since:performance.now(), out:false}; EX.look.brg = EX.look.pitch = 0; EX.look.releasedAt = 0;
   if (state.speed > 5){ stopLive(); state.speed = 1; $("speed").value = "1"; }
   document.body.classList.add("riding"); updateExHUD(); EX.panelAt = 0; repaint();
@@ -370,7 +378,7 @@ function wetStep(dt){
     else if (!wet && WET.on) splash(10, 1.4);
     WET.on = wet; }
   WET.v += ((WET.on ? 1 : 0) - WET.v)*Math.min(1, dt*(WET.on ? 5 : 4)); if (WET.v < 0.004) WET.v = 0;
-  if (WET.on) EX.speed = clamp(EX.speed, -1, EX.mode === "walk" ? (EX.run || Math.hypot(EX.stick.x, EX.stick.y) > 0.9 ? 1.9 : 1.1) : 3.6);
+  if (WET.on) EX.speed = clamp(EX.speed, -1, EX.mode === "walk" ? (EX.run || EX.shift ? 1.9 : 1.1) : 3.6);
   if (WET.on && now > WET.next){ WET.next = now + (Math.abs(EX.speed) > 0.3 ? 260 : 1100); ring(EX.mode === "walk" ? 0.5 : 1.8, 0.55); if (EX.mode === "walk" && EX.speed > 0.4) splash(2, 0.9, 1.0); else if (EX.speed > 1.2) splash(3, 1.1, 1.9); }
   for (const r of WET.rings) r.t += dt; WET.rings = WET.rings.filter(r => r.t < 2.4);
   for (const d of WET.drops){ d.vz -= 9.8*dt; d.x += d.vx*dt; d.y += d.vy*dt; d.z += d.vz*dt; } WET.drops = WET.drops.filter(d => d.z > -0.05 || d.vz > 0);
@@ -483,18 +491,24 @@ $("exSit").onclick = () => { EX.selfie = false; if (EX.sit) standUp(); else sitD
 $("exSelfie").onclick = selfie;
 $("exPhoto").onclick = () => takePhoto();
 // the tool bar folds up (phones start that way), and one button clears the whole screen
-function foldBar(on){ $("exBar").classList.toggle("fold", on); try { localStorage.setItem("lnr-fold", on ? "1" : "0"); } catch (e){} placeExUI(); placeDo(); }
+function foldBar(on){ $("exMore").setAttribute("aria-expanded",String(!on)); $("exBar").classList.toggle("fold", on); try { localStorage.setItem("lnr-fold", on ? "1" : "0"); } catch (e){} placeExUI(); placeDo(); }
 { let f = null; try { f = localStorage.getItem("lnr-fold"); } catch (e){} $("exBar").classList.toggle("fold", f === null ? innerWidth <= 700 : f === "1"); }
 $("exMore").onclick = () => foldBar(!$("exBar").classList.contains("fold"));
-function cleanView(on){ document.body.classList.toggle("clean", on); const b = $("exClean"), t = on ? L2("Show the panels again", "Vollbild beenden") : L2("Full picture", "Vollbild"); b.textContent = on ? "✕" : "⛶"; b.title = t; b.setAttribute("aria-label", t); }
+function cleanView(on){ if(on&&EX.auto){autoMove(false);EX.speed=0} document.body.classList.toggle("clean", on); const b = $("exClean"), t = on ? L2("Show the panels again", "Vollbild beenden") : L2("Full picture", "Vollbild"); b.textContent = on ? "✕" : "⛶"; b.title = t; b.setAttribute("aria-label", t); }
 $("exClean").onclick = () => cleanView(!document.body.classList.contains("clean"));
+$("exEye").onclick=()=>{
+  EX.eyes=!EX.eyes;EX.selfie=false;CAMX.back=undefined;CAMX.vz=20;FZ.target=null;
+  updateExHUD();foldBar(true);repaint();
+};
 function exExtraHUD(){
+  $("exEye").textContent=EX.eyes?L2("Chase","Hinten"):L2("Eye level","Ich-Sicht");
   for (const [id, a, b] of [["exMore", "More tools", "Mehr Werkzeuge"], ["exExit", "Exit", "Beenden"]]){ $(id).title = L2(a, b); $(id).setAttribute("aria-label", L2(a, b)); }
   const walk = EX.mode === "walk", ride = !!EX.ride;
-  $("exSit").style.display = walk && !ride ? "" : "none"; $("exSit").innerHTML = `<span class="ic">${EX.sit ? "🧍" : "🪑"}</span><span class="txt"> ${EX.sit ? L2("Stand up", "Aufstehen") : L2("Sit", "Sitzen")}</span>`;
-  $("exSelfie").style.display = walk && !ride ? "" : "none"; $("exSelfie").innerHTML = `<span class="ic">🤳</span><span class="txt"> Selfie</span>`; $("exSelfie").classList.toggle("on", !!EX.selfie);
-  $("exPhoto").innerHTML = `<span class="ic">📷</span><span class="txt"> ${L2("Photo", "Foto")}</span>`;
-  for (const id of ["exRun", "exStyle", "exSwap"]) if (ride || (id === "exRun" && !walk)) $(id).style.display = "none"; else $(id).style.display = "";
+  $("exSit").style.display=$("exSelfie").style.display=walk&&!ride?"":"none";
+  $("exSit").textContent=EX.sit?L2("Stand up","Aufstehen"):L2("Sit","Sitzen");
+  $("exSelfie").textContent="Selfie";$("exSelfie").classList.toggle("on",!!EX.selfie);
+  $("exMore").setAttribute("aria-expanded",String(!$("exBar").classList.contains("fold")));
+  $("exClean").title=L2("Full screen","Vollbild");
   if (ride){ const t = EX.ride.trip; $("exLabel").innerHTML = `<button type="button" aria-label="${L2("Next stop, get off, change place", "Nächster Halt, aussteigen, Platz wechseln")}"><span class="linechip" style="background:${colorOf(t)}">${escH(routeOf(t).name)}</span><i>${EX.doShut ? "▾" : "▴"}</i></button>`; $("exLabel").firstChild.onclick = () => { EX.doShut = !EX.doShut; exPanel(true); exExtraHUD(); }; }
   $("exPad").classList.toggle("off", ride);
 }

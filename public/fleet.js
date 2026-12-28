@@ -234,8 +234,14 @@ function fleetCentre(g,x,y){
 }
 const fleetBar=document.createElement("section");
 fleetBar.id="fleetBar";fleetBar.hidden=true;
-fleetBar.innerHTML='<header><b></b><button type="button" id="fleetStop"></button></header><div id="fleetJob"><div id="fleetTask"></div><button type="button" id="watchJob"></button></div><button id="fleetBase" type="button"></button><nav></nav>';
+fleetBar.innerHTML='<header><button type="button" id="fleetFold" aria-controls="fleetBase fleetViews"><b></b> <span>⌄</span></button><button type="button" id="fleetStop"></button></header><div id="fleetJob"><div id="fleetTask"></div><button type="button" id="watchJob"></button></div><button id="fleetBase" type="button"></button><nav id="fleetViews"></nav>';
 document.body.append(fleetBar);
+function foldFleet(fold){
+  fleetBar.classList.toggle("brief",fold);
+  $("fleetFold").setAttribute("aria-expanded",String(!fold));
+  $("fleetFold").querySelector("span").textContent=fold?"▾":"▴";
+}
+$("fleetFold").onclick=()=>foldFleet(!fleetBar.classList.contains("brief"));
 const fleetViews=[["Orbit","Frei"],["Chase","Hinten"],["Side","Seite"],["Above","Oben"]];
 const fleetButtons=fleetViews.map((names,i)=>{
   const b=document.createElement("button");
@@ -270,6 +276,7 @@ $("watchJob").onclick=()=>{
     state.speed=1;$("speed").value="1";state.playing=true;$("play").textContent="❚❚";
     $("slider").value=state.t;drawHistogram();Dispatch.lastSync=-Infinity;
   }
+  if(innerWidth<=700||innerHeight<=500)foldFleet(true);
   w.mode=4;w.crewAngle=null;w.needView=false;w.second=null;FZ.target=null;
   const [lng,lat,a]=Dispatch.location(u);
   w.heading=90-a*180/Math.PI;
@@ -281,7 +288,8 @@ $("watchJob").onclick=()=>{
 function fleetLabels(){
   if(!fleetWatch)return;
   const de=LANG==="de"?1:0;
-  fleetBar.querySelector("b").textContent=FLEET[fleetWatch.k].name[de];
+  fleetBar.querySelector("b").textContent=FLEET[fleetWatch.k].name[de]+" · "+fleetWatch.id;
+  $("fleetFold").title=de?"Kameras und Standort":"Camera views and base";
   const unit=fleetWatch.unit;
   $("fleetTask").textContent=Dispatch.status(unit);jobButton(fleetWatch);
   $("fleetBase").textContent=unit.id+" · "+unit.name+" ↔ "+unit.zone+"  ↗";
@@ -307,7 +315,7 @@ function setFleetView(mode){
     pitch:[0,65,56,0][mode],zoom:[0,20,20.2,19.5][mode],duration:340});
 }
 function stopFleet(){
-  fleetWatch=null;fleetBar.hidden=true;
+  fleetWatch=null;fleetBar.hidden=true;document.body.classList.remove("serviceFollow");
   camZoomMode();
 }
 $("fleetStop").onclick=stopFleet;
@@ -345,6 +353,7 @@ function followUnit(unit){
     view=fleetView(T.G,...p);
   }
   fleetWatch={unit,id:unit.id,k:unit.k,mode:0,heading:90-a*180/Math.PI,needView:!c};
+  document.body.classList.add("serviceFollow");foldFleet(innerWidth<=700||innerHeight<=500);
   fleetBar.hidden=false;fleetLabels();camZoomMode();
   map.easeTo({center,zoom:20.55,...view,duration:520});
 }

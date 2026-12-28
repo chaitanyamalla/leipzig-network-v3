@@ -30,6 +30,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.waitForFunction(()=>cityStreetsLayer.fleet.some(f=>f.lamps.visible));
  await p.waitForTimeout(1000);
  assert(await p.evaluate(()=>fleetWatch?.k===4));
+ if(await p.locator("#fleetBar.brief").count())await p.click("#fleetFold");
  await p.locator('#fleetBar nav button').nth(1).click();
  await p.waitForTimeout(700);
  const oldZoom=await p.evaluate(()=>map.getZoom());
