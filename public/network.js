@@ -287,4 +287,54 @@
   $("camera").addEventListener("change",()=>{if(state.follow||state.selected||selectedStop)deselect()});
   window.onScheduleReady=()=>{if(page>=0)render()};
   localize();
+  // A non-modal tour. The highlighted tabs remain usable throughout.
+  const tour=document.createElement("aside"),seen="lnr.tabs.v1";
+  tour.id="tabTour";tour.hidden=true;tour.setAttribute("aria-live","polite");
+  document.body.append(tour);
+  let step=-1;
+  function endTour(){
+    if(step<0)return;
+    step=-1;tour.hidden=true;
+    tabs.forEach(b=>b.classList.remove("tourFocus"));
+    try{localStorage.setItem(seen,"1")}catch{}
+  }
+  function positionTour(){
+    if(step<0)return;
+    const rect=$("head").getBoundingClientRect(),tab=tabs[step].getBoundingClientRect();
+    tour.style.left=rect.left+"px";tour.style.top=rect.bottom+12+"px";
+    tour.style.width=rect.width+"px";
+    tour.style.setProperty("--tip",(tab.left+tab.width/2-rect.left)+"px");
+  }
+  function showStep(i){
+    if(i===4){endTour();tabs[3].focus({preventScroll:true});return}
+    step=i;close();
+    const messages=[
+      tr("Pick a tram, bus or S-Bahn line to see its route and stops.","Wähle eine Straßenbahn-, Bus- oder S-Bahn-Linie, um Strecke und Haltestellen zu sehen."),
+      tr("Enter two stops and a departure time to compare connections.","Gib Start, Ziel und Abfahrtszeit ein, um Verbindungen zu vergleichen."),
+      tr("Visit a landmark, walk the streets or drive through Leipzig.","Besuche Sehenswürdigkeiten oder erkunde Leipzig zu Fuß oder mit dem Auto."),
+      tr("Choose a vehicle to ride along. Drag the timeline to see Leipzig after dark.","Wähle ein Fahrzeug zum Mitfahren. Ziehe die Zeitleiste in den Abend, um Leipzig bei Nacht zu sehen.")
+    ];
+    tabs.forEach((b,j)=>b.classList.toggle("tourFocus",i===j));
+    tour.innerHTML='<header><b>'+esc(tabs[i].textContent)+'</b><small>'+(i+1)+' / 4</small></header><p>'+messages[i]+'</p><footer><button>'+tr("Skip","Überspringen")+'</button><button '+(!i?'hidden':'')+'>'+tr("Back","Zurück")+'</button><button>'+(i===3?tr("Done","Fertig"):tr("Next","Weiter"))+' →</button></footer>';
+    const [skip,back,next]=tour.querySelectorAll("button");
+    skip.onclick=endTour;back.onclick=()=>showStep(i-1);next.onclick=()=>showStep(i+1);
+    tour.hidden=false;positionTour();
+    if(i)next.focus({preventScroll:true});
+  }
+  const restart=document.createElement("button");
+  restart.id="restartTour";$("about").append(restart);
+  function labelTour(){restart.textContent=tr("Take the tab tour","Kurze Einführung")}
+  labelTour();
+  restart.onclick=()=>{$("about").style.display="none";showStep(0)};
+  $("langBtn").addEventListener("click",()=>{labelTour();if(step>=0)showStep(step)});
+  window.addEventListener("resize",positionTour);
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")endTour()});
+  document.addEventListener("pointerdown",e=>{
+    if(!tour.contains(e.target)&&!$("langBtn").contains(e.target))endTour();
+  });
+  function welcome(){
+    try{if(localStorage.getItem(seen))return}catch{}
+    if(!window.__lnrResume&&!new URLSearchParams(location.search).has("view")&&page<0)showStep(0);
+  }
+  if(replayReady)welcome();else window.addEventListener("replayready",welcome,{once:true});
 })();

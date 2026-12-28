@@ -166,3 +166,20 @@ body.glass #layers #optTrees{width:auto;flex:1;margin:0;padding:5px 7px}
 #body3 .atlasPlace small{display:block;color:#b8ccdf;font-weight:450;margin-top:3px}
 #body3 .atlasPlace:is(:hover,:focus-visible){background:#ffffff10}
 #atlasCat option{background:#192431;color:white}
+
+#tabs3 .tourFocus {background:var(--signal);color:var(--navy)}
+#tabs3 .tourFocus svg {color:inherit}
+#tabTour {position:fixed;z-index:18;box-sizing:border-box;padding:16px 18px;border-radius:16px;
+  background:#132136;color:#f8fbff;border:1px solid #ffffff36;box-shadow:0 12px 32px #05142855}
+#tabTour:before {content:"";position:absolute;top:-7px;left:calc(var(--tip) - 7px);
+  width:13px;height:13px;transform:rotate(45deg);background:#132136;border:solid #ffffff36;border-width:1px 0 0 1px}
+#tabTour header,#tabTour footer {display:flex;align-items:center;gap:8px}
+#tabTour small {margin-left:auto;color:var(--signal);font-weight:700}
+#tabTour p {font-size:14px;line-height:1.45;color:#dbe5f2;margin:8px 0 14px}
+#tabTour button,#restartTour {font-size:13px;font-weight:600;font-family:inherit;color:inherit;background:#ffffff12;border:none;
+  min-height:40px;padding:0 12px;border-radius:10px;cursor:pointer}
+#tabTour button:first-child {margin-right:auto;background:none;padding:0}
+#tabTour button:last-child,#restartTour {background:var(--signal);color:var(--navy);font-weight:700}
+#restartTour {width:100%;margin-top:10px}
+body.glass #tabs3:has(.tourFocus) button:last-child:not(.tourFocus) {background:none;color:inherit;font-weight:550}
+body.glass #tabs3:has(.tourFocus) button:last-child:not(.tourFocus) svg {color:var(--signal)}

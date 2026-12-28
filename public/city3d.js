@@ -697,10 +697,24 @@ function cityStreetFeatures(){
     if (!d || d.seen && S.files.has(f)) continue; d.seen = true;
     for (const q in d.c) R.touch(q);
     if (S.files.has(f)) continue; S.files.add(f);                  // its lines are still known from the last visit
-    d.l.forEach(([cls, sf, w, fl, q], i) => {
-      const ln = deltas(q, d.o[0], d.o[1]); if (ln.length < 2) return; const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
-      const up = !!(fl & 2), e = {ln, cls, kind:cls === "path" ? "path" : "road", oneway:!!(fl & 1), w, bridge:up, sf, done:!up, sides:fl >> 2 & 3};
-      R.add(k, f + "," + i, e); segAdd(S, e); reach(ln, k);
+    const edits=ROAD_NODES[f]||{};
+    const seams=new Map((edits.seams||[]).map(([id,...data])=>[id,data]));
+    d.l.forEach(([cls,sf,w,fl,q],i)=>{
+      const points=deltas(q,...d.o),up=!!(fl&2);
+      if(points.length<2)return;
+      let start=0,first=points[0];
+      // Split only the traffic centreline. The surveyed road plan is continuous.
+      for(const end of [...(edits[i]||[]),points.length-1]){
+        const j=Math.floor(end),a=points[j],b=points[j+1]||a;
+        const last=a.map((v,k)=>v+(b[k]-v)*(end-j));
+        const ln=[first,...points.slice(Math.floor(start)+1,Math.ceil(end)),last];
+        const m=ln[ln.length>>1],k=Math.floor(m[0]*C_KX/C_CHUNK)+","+Math.floor(m[1]*C_KY/C_CHUNK);
+        const seam=seams.get(i);
+        const e={ln,cls,kind:cls==="path"?"path":"road",oneway:!!(fl&1),w,bridge:up,sf,done:!up,sides:fl>>2&3,
+          seam:seam&&(seam[0]===0?start===0:end===points.length-1)?seam:null};
+        R.add(k,f+","+i+","+start,e);segAdd(S,e);reach(ln,k);
+        start=end;first=last;
+      }
     });
   }
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
@@ -1108,11 +1122,11 @@ function buildChunkStreets(list, G, near, key){
       for(const [a,b] of [[-.445,-.144],[-.144,-.092],[-.092,.092],[.092,.144],[.144,.445]])
         ribbon(points,a,b,.13,[1,1,1],20,MARK_W[6],0);
     }
-    for(const row of sites){
+    for(const [site,row] of sites.entries()){
       const [a,b,p]=deltas(row,X0,Y0).map(at2);
       const width=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const ux=(a[1]-b[1])/width,uy=(b[0]-a[0])/width;
-      signals.push({x:p[0],y:p[1],cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ux,uy,width,angle:Math.atan2(uy,ux),wide:width>7.5});
+      signals.push({offset:SIGNAL_TIMES[key]?.[site],x:p[0],y:p[1],cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ux,uy,width,angle:Math.atan2(uy,ux),wide:width>7.5});
     }
     for(const [ty,q] of paint)if(ty===8)guides.push(deltas(q,X0,Y0).map(at2));
     for(const [ty,q] of paint)if(ty===8)line(q,ty);
@@ -1202,6 +1216,21 @@ function buildChunkStreets(list, G, near, key){
     total = len;
     j0 = j1 = ex = uStart = 0;
     if (r.done){                                          // its area is drawn already: only for cars and people
+      if(r.seam){
+        const [end,dx,dy,u,v,width]=r.seam;
+        const [x,y,a]=lanePoint({pts,len},end?len:0,0),dir=end?1:-1;
+        const A=Math.cos(a)*dir,B0=Math.sin(a)*dir;
+        const quad=[];
+        for(const side of [-1,1]){
+          quad.push([x-A*.65-B0*side*hw,y-B0*.65+A*side*hw],
+                    [x+dx-u*.65+v*side*width/2,y+dy-v*.65-u*side*width/2]);
+        }
+        const {P,C,S,E}=B.flat,[kind,...col]=ST_FLAT.a;
+        for(const i of [0,1,3,0,3,2]){
+          P.push(...quad[i],.13);C.push(...col);S.push(0,0,0,kind);E.push(0,0,0,0);
+        }
+        seams++;
+      }
       if (r.kind === "path"){ if (len > 14) lanes.push({pts, len, cls:"path", hw, walk:0, path:true, bridge:false, r}); }
       else if (len > 1) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:r.sides ? hw + 1.1 : 0, sides:r.sides, j0, j1, bridge:false, r});
       continue;
@@ -1408,57 +1437,84 @@ function streetLinks(chunks,G){
       grid.get(k).push({x,y,z,ln,dir,angle:a+(dir<0?Math.PI:0)});
     }
   }
-  function next(ln,dir){
+  function choices(ln,dir){
     if(dir in ln.next)return ln.next[dir];
     const [x,y,a,z]=lanePoint(ln,dir===1?ln.len:0,0);
-    let best=null,score=Infinity;
+    const options=[];
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       for(const q of grid.get(cell(x+i*5,y+j*5))||[]){
         if(q.ln===ln||Math.abs(q.z-z)>.65)continue;
         const d=Math.hypot(x-q.x,y-q.y),dot=Math.cos(a-q.angle)*dir;
-        if(dot<-.18||d>(dot>.88?4.5:1.75))continue;
+        if(dot<-.35||d>(dot>.88?4.5:1.8))continue;
+        if(dot<.85&&(ln.bridge!==q.ln.bridge||ln.cls==="motorway"||q.ln.cls==="motorway"))continue;
         const cost=d+7*(1-dot)+(q.ln.cls===ln.cls?0:1.8)+.3*Math.abs(ln.hw-q.ln.hw);
-        if(cost>=score)continue;
         const lane=freeLane(q.ln,q.dir,G);
         if(lane===null)continue;
-        best={ln:q.ln,dir:q.dir,lane};score=cost;
+        options.push({ln:q.ln,dir:q.dir,lane,cost,dot});
       }
     }
-    return ln.next[dir]=best;
+    return ln.next[dir]=options.sort((a,b)=>a.cost-b.cost);
   }
-  function longEnough(ln,dir){
+  function next(ln,dir,seed){
+    const paths=choices(ln,dir);
+    if(seed!==undefined&&paths.length>1){
+      const p=ln.pts[dir>0?ln.pts.length-1:0];
+      const roll=hash2(Math.round(p[0]),Math.round(p[1]),seed);
+      if(roll<.3){
+        const turns=paths.filter(q=>q.dot<.84&&q.ln.cls!=="service"&&choices(q.ln,q.dir).length);
+        if(turns.length)return turns[Math.floor(roll/.3*turns.length)];
+      }
+    }
+    return paths[0]||null;
+  }
+  function longEnough(ln,dir,seed){
     let distance=ln.len;
     for(let i=0;i<12&&distance<160;i++){
-      const q=next(ln,dir);
+      const q=next(ln,dir,seed);
       if(!q)return false;
       ln=q.ln;dir=q.dir;distance+=ln.len;
     }
     return distance>=160;
   }
-  return {active,next,longEnough};
+  return {active,next,longEnough,choices};
+}
+function lanePose(ln,dir,lane,s){
+  const p=lanePoint(ln,s,-dir*lane);
+  if(dir<0)p[2]+=Math.PI;
+  return p;
+}
+// Cubic tangent to both driving lanes, shared across the handoff.
+function junctionCurve(c,q){
+  const span=Math.min(8,c.ln.len*.46,q.ln.len*.46);
+  const a=lanePose(c.ln,c.dir,c.lane,c.dir>0?c.ln.len-span:span);
+  const b=lanePose(q.ln,q.dir,q.lane,q.dir>0?span:q.ln.len-span);
+  const h=Math.min(span,Math.hypot(b[0]-a[0],b[1]-a[1])*(q.dot<.8?.52:1/3));
+  return {span,a,b,u:[a[0]+h*Math.cos(a[2]),a[1]+h*Math.sin(a[2])],
+    v:[b[0]-h*Math.cos(b[2]),b[1]-h*Math.sin(b[2])]};
+}
+function curvePose({a,b,u,v},t){
+  const f=1-t;
+  const coord=i=>f*f*f*a[i]+3*f*f*t*u[i]+3*f*t*t*v[i]+t*t*t*b[i];
+  const slope=i=>f*f*(u[i]-a[i])+2*f*t*(v[i]-u[i])+t*t*(b[i]-v[i]);
+  return [coord(0),coord(1),Math.atan2(slope(1),slope(0)),a[3]*f+b[3]*t];
 }
 function streetCarPose(c){
-  const p=lanePoint(c.ln,c.s,-c.dir*c.lane);
-  p[2]+=c.dir<0?Math.PI:0;
-  const left=c.dir>0?c.ln.len-c.s:c.s;
-  const span=Math.min(8,c.ln.len*.48);
-  if(left<span){
-    const q=CITYLOOK.traffic.links.next(c.ln,c.dir);
+  const done=c.dir>0?c.s:c.ln.len-c.s,left=c.ln.len-done;
+  if(c.entry&&done<c.entry.span)return curvePose(c.entry,.5+.5*done/c.entry.span);
+  if(left<8){
+    const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
     if(q){
-      const b=lanePoint(q.ln,q.dir>0?0:q.ln.len,-q.dir*q.lane);
-      const end=lanePoint(c.ln,c.dir>0?c.ln.len:0,-c.dir*c.lane);
-      const t=1-Math.max(0,left)/span,w=t*t*(3-2*t);
-      for(const i of [0,1,3])p[i]+=(b[i]-end[i])*w;
-      const da=b[2]+(q.dir<0?Math.PI:0)-p[2];
-      p[2]+=Math.atan2(Math.sin(da),Math.cos(da))*w;
+      const curve=c.exit||(c.exit=junctionCurve(c,q));
+      if(left<curve.span)return curvePose(curve,.5-.5*left/curve.span);
     }
   }
-  return p;
+  return lanePose(c.ln,c.dir,c.lane,c.s);
 }
 function advanceLane(c){
   const left=c.dir>0?c.ln.len-c.s:c.s;
   if(left>=0)return;
-  const q=CITYLOOK.traffic.links.next(c.ln,c.dir);
+  const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+  c.entry=q?(c.exit||junctionCurve(c,q)):null;c.exit=null;
   if(!q){
     // End of loaded network. Recycle from the original approach.
     Object.assign(c,c.origin);
@@ -1493,18 +1549,18 @@ function refreshTraffic(G){
   if(T.links)for(const ln of T.links.active.values()){ln.next=null;ln.flow=null;}
   T.links=streetLinks(chunks,G);
   for (const ch of chunks) for (const ln of ch.extra){
-    const n = Math.floor(ln.len*(LANE_DENS[ln.cls] || 0));
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
+    const n = ln.len<18?0:Math.floor(ln.len*(LANE_DENS[ln.cls] || 0)+hash2(seed,7,23)*.75);
     for (let i = 0; i < n && cars.length < capC; i++){
       const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1), lane = freeLane(ln, dir, G); if (lane === null) continue;       // this lane belongs to the tram
       const origin={ln,dir,lane}, prior=old.get(ln.r)?.[i];
       const current=prior && T.links.active.get(prior.ln.r);
       if(current){
-        cars.push({...prior,ln:current,origin});
+        cars.push({...prior,ln:current,origin,exit:null});
         continue;
       }
-      if(!T.links.longEnough(ln,dir))continue;
-      cars.push({origin,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
+      if(!T.links.longEnough(ln,dir,Math.abs(seed)+i))continue;
+      cars.push({origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
                  lane, col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk || ln.path){
@@ -1586,30 +1642,78 @@ function freeLane(ln, dir, G){
   return (c[dir] = null);
 }
 // trams, trains and buses as boxes in the metres of the traffic; "ahead": the track just in front of a moving tram
-const TBOX = {list:[], ahead:[]};
-function trafficBoxes(G, T){
-  TBOX.list = []; TBOX.ahead = [];
-  const loc = (lon, lat) => { const q = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0); return [(q.x - G.x)/G.m, -(q.y - G.y)/G.m]; };
-  for (const c of CAR_RECTS){ const [x, y] = loc(c.lon, c.lat); if (Math.abs(x - T.cx) > 900 || Math.abs(y - T.cy) > 900) continue; const a = c.brg*Math.PI/180; TBOX.list.push([x, y, Math.sin(a), Math.cos(a), c.hl, c.hw]); }
-  for (const p of TRAM_AHEAD) TBOX.ahead.push(loc(p[0], p[1]));
+// A vehicle is tested only against nearby transit. File each obstacle
+// in every 64 m cell touched by its clearance box, once per frame.
+const TBOX=new Map();
+const obstacleKey=(x,y)=>Math.floor(x/64)*65536+Math.floor(y/64);
+function trafficBoxes(G,T){
+  TBOX.clear();
+  function add(p,r){
+    for(let i=Math.floor((p[0]-r)/64);i<=Math.floor((p[0]+r)/64);i++)
+      for(let j=Math.floor((p[1]-r)/64);j<=Math.floor((p[1]+r)/64);j++){
+        const key=i*65536+j;
+        if(!TBOX.has(key))TBOX.set(key,[]);
+        TBOX.get(key).push(p);
+      }
+  }
+  const loc=(lon,lat)=>{
+    const q=maplibregl.MercatorCoordinate.fromLngLat({lng:lon,lat},0);
+    return [(q.x-G.x)/G.m,-(q.y-G.y)/G.m];
+  };
+  for(const c of CAR_RECTS){
+    const [x,y]=loc(c.lon,c.lat);
+    if(Math.abs(x-T.cx)>900||Math.abs(y-T.cy)>900)continue;
+    const a=c.brg*Math.PI/180;
+    add([x,y,Math.sin(a),Math.cos(a),c.hl,c.hw],Math.hypot(c.hl+2,c.hw+2));
+  }
+  for(const p of TRAM_AHEAD){
+    const v=loc(p[0],p[1]);
+    if(Math.abs(v[0]-T.cx)<900&&Math.abs(v[1]-T.cy)<900)add(v,3);
+  }
 }
-function boxHit(x, y, gl, gw){ for (const b of TBOX.list){ const dx = x - b[0], dy = y - b[1]; if (Math.abs(dx) > 30 || Math.abs(dy) > 30) continue; if (Math.abs(dx*b[2] + dy*b[3]) < b[4] + gl && Math.abs(dx*b[3] - dy*b[2]) < b[5] + gw) return b; } return null; }
+function boxHit(x,y,gl,gw,ahead=false){
+  const cell=TBOX.get(obstacleKey(x,y));
+  if(!cell)return false;
+  for(const b of cell){
+    const dx=x-b[0],dy=y-b[1];
+    if(b.length===2){
+      if(ahead&&Math.abs(dx)<3&&Math.abs(dy)<3)return true;
+    }else if(Math.abs(dx*b[2]+dy*b[3])<b[4]+gl&&Math.abs(dx*b[3]-dy*b[2])<b[5]+gw)return true;
+  }
+  return false;
+}
 function driveCar(c, dt){                                 // returns false while a tram or bus is where the car would be
   const [x,y,a]=streetCarPose(c), ux=Math.cos(a), uy=Math.sin(a);
   let want = 1;
-  for (const d of [4, 7, 10]){ const X = x + ux*d, Y = y + uy*d; if (boxHit(X, Y, 1.2, 1.1) || TBOX.ahead.some(p => Math.abs(p[0] - X) < 3 && Math.abs(p[1] - Y) < 3)){ want = 0; break; } }
-  if (want && c.mates) for (const m of c.mates) if (m !== c){ const g = (m.s - c.s)*c.dir; if (g > 0 && g < 8.5){ want = Math.min(want, g < 6.5 ? 0 : (m.go ?? 1)*0.9); } }
-  const remaining=c.dir>0?c.ln.len-c.s:c.s;
-  if(remaining<10){
-    const q=CITYLOOK.traffic.links.next(c.ln,c.dir);
-    if(q && q.ln.flow[q.dir].some(m=>remaining+(q.dir>0?m.s:q.ln.len-m.s)<7))want=0;
+  for (const d of [4, 7, 10]){ const X = x + ux*d, Y = y + uy*d; if (boxHit(X,Y,1.2,1.1,true)){ want = 0; break; } }
+  // Speed-dependent spacing, with a hard minimum even on slow frames.
+  const speed=c.v*(c.go??1),remaining=c.dir>0?c.ln.len-c.s:c.s;
+  let limit=Infinity;
+  function follow(m,gap){
+    if(m===c||gap<=0||gap>40)return;
+    const space=Math.max(0,gap-5.8),lead=m.v*(m.go??1);
+    limit=Math.min(limit,space);
+    want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/(1.1*c.v));
   }
-  // already on the tracks when a tram comes, or a bus right behind: drive on instead of stopping there
-  if (TBOX.ahead.some(p => Math.abs(p[0] - x) < 3.4 && Math.abs(p[1] - y) < 3.4) || boxHit(x - ux*8, y - uy*8, 1, 0.5)) want = 1.6;
-  const stop=signalLimit(x,y,ux,uy);
-  want=Math.min(want,Math.sqrt(6*stop)/c.v);
-  c.go=(c.go??1)+(want-(c.go??1))*Math.min(1,dt*(want?1.6:5));
-  c.s+=c.dir*Math.min(stop,c.v*c.go*dt);
+  for(const m of c.mates)follow(m,(m.s-c.s)*c.dir);
+  if(remaining<40){
+    const q=CITYLOOK.traffic.links.next(c.ln,c.dir,c.seed);
+    if(q){
+      for(const m of q.ln.flow[q.dir])follow(m,remaining+(q.dir>0?m.s:q.ln.len-m.s));
+      const target=q.dot<.84?4.8:LANE_SPEED[q.ln.cls]||8;
+      want=Math.min(want,Math.sqrt(target*target+5*Math.max(0,remaining-7))/c.v);
+    }
+  }
+  if(c.entry&&c.ln.len-remaining<c.entry.span)want=Math.min(want,(LANE_SPEED[c.ln.cls]||8)/c.v);
+  const stop=signalLimit(x,y,ux,uy,speed);
+  limit=Math.min(limit,stop);
+  want=Math.min(want,Math.sqrt(5*stop)/c.v);
+  // A stopped driver reacts to green after a small individual delay.
+  if(stop<.15)c.wait=.32+.55*hash2(c.seed,4,9);
+  else if(c.wait>0){c.wait-=dt;want=0;}
+  const v=Math.max(0,speed+Math.max(-4.6*dt,Math.min(2.15*dt,want*c.v-speed)));
+  c.go=Math.min(v,dt>0?limit/dt:v)/c.v;
+  c.s+=c.dir*Math.min(limit,c.v*c.go*dt);
   return ![-1.9, 0, 1.9].some(d => boxHit(x + ux*d, y + uy*d, 0.5, 0.75));
 }
 function lanePoint(ln, s, off){
@@ -1696,11 +1800,15 @@ const cityStreetsLayer = {
       drawSignals(this,T,put,gx,gy,k,z>=16);
       trafficBoxes(G, T);
       for (const c of T.cars){
-        const clear = driveCar(c, dt*moving);
+        // Offscreen traffic keeps moving at a lower simulation frequency.
+        c.elapsed=(c.elapsed||0)+dt*moving;
+        if(phone&&c.outside&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
+        const clear=driveCar(c,Math.min(.25,c.elapsed));
+        c.elapsed=0;
         advanceLane(c);
         const [x,y,a,zz]=streetCarPose(c);
         if (!clear) continue;
-        const X = gx + x*k, Y = gy + y*k; if (!VIEW.sees(X, Y, 6, zz)) continue;
+        const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,14,zz); if(c.outside)continue;
         const kd = VIEW.ppm(X, Y) < 14 ? c.k + 3 : c.k, M = this.carM[kd], i = nc[kd]++; if (i >= 600) continue;
         if(atm.lightsOn)NIGHT.cars.push([x,y,a]);
         put(M, i, x, y, a, 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);

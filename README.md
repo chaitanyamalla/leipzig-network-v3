@@ -31,13 +31,23 @@ python3 -m http.server 4183 --bind 127.0.0.1 --directory public
 
 Open [localhost](http://127.0.0.1:4183/). Use a WebGL-capable browser with internet access for the base map and current timetable. No package build is needed. Vercel serves `public` and the optional functions in `api`. Without extra credentials feedback uses the visitor's mail app and the counter stays hidden. No external storage is needed for postcards.
 
+## First visit and mobile display
+
+The four-step tab tour appears on the first regular visit. Open the yellow tram logo and choose the tour to replay it. Named camera links bypass the introduction. Auto lighting tracks Leipzig local time and the date of the selected timetable, including daylight saving time. Manual light modes are available in the sky menu.
+
+High-density phones start at up to 1.5× rendering resolution. The map adjusts its pixel ratio based on render intervals, screen area and reported device memory. Offscreen car simulation runs less often, and collision checks use a local 64 m grid. Run `node tests/mobile.cjs` for the Chrome phone layout, signal phases and lighting checks.
+
 ## Streets and trees
 
 ![Georgiring with direction arrows and tram tracks](docs/georgiring.jpg)
 
 Open Explore → Streets for four views along the inner ring. On selected one-way roads the renderer uses OpenStreetMap lane counts, directions and bicycle lane tags. The compiler measures the modelled asphalt across each road to place dividers, direction arrows, cycle symbols and tyre wear. The supplementary markings cover 424 street squares. Other sections retain the existing rendering. The source polygons and mapped lane attributes can have different survey dates. Turn arrows and signal pole positions are inferred.
 
-The signal placement combines stop lines, mapped crossings and nearby OpenStreetMap signal nodes. The demonstration uses a repeating 72-second cycle with directional phases. Ambient cars respond to the lights. Transit follows the timetable independently. Actual signal timing, turning restrictions, queue lengths and individual vehicle movements are not reproduced.
+Run `python3 scripts/junctions.py` after rebuilding the street data or road-detail.json. The script audits the 322 street files and writes public/junctions.js. It identifies 24,358 centreline splits and 537 aligned asphalt joins. The split count includes multiple approaches to the same crossing. The audit excludes raised sections from flat intersections and leaves uncertain endpoints, including driveways and cul-de-sacs, unconnected.
+
+Cars choose between available one-way and two-way approaches, follow curves tangent to both lanes, and slow for turns and queues. Run `node tests/traffic.cjs` to check the lane handoff on the Ring.
+
+The signal placement combines stop lines, mapped crossings and nearby OpenStreetMap signal nodes. The demonstration uses 383 simulated controllers for 732 stop bars, with staggered 72-second cycles and directional phases. Ambient cars respond to the lights. Transit follows the timetable independently. Actual signal timing, turning restrictions, queue lengths and individual vehicle movements are not reproduced.
 
 The tree layer combines 171,668 eligible [municipal tree records](https://opendata.leipzig.de/de/dataset/baumkataster-stadt-leipzig1) with 459,500 additional GeoSN canopy detections. The compiler excludes records marked felled, small or missing heights, and duplicate locations. Crown and stem diameters are estimated when missing or implausible. The model uses genus groups for colour and proportions. The light setting narrows crowns. Rendering can move or omit trees near roads and tracks and thin out distant groups.
 

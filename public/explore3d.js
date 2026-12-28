@@ -550,9 +550,33 @@ $("phCopy").onclick = async () => { try { const png = await new Promise((r, j) =
 class PhotoControl { onAdd(){ const b = this.box = document.createElement("div"); b.className = "maplibregl-ctrl maplibregl-ctrl-group"; b.innerHTML = `<button type="button" id="photoBtn" title="${L2("Take a photo", "Foto machen")}" aria-label="${L2("Take a photo", "Foto machen")}">📷</button>`; b.firstChild.onclick = () => takePhoto(); return b; } onRemove(){ this.box.remove(); } }
 map.addControl(new PhotoControl(), "bottom-right");
 
-/* ---------------- slow devices: fewer pixels, then fewer extras, when the picture gets slow ----------------
-   LITE.on: no shadows, half the people and trees. Looked at every 40 pictures; twice slow in a row counts. */
-{ let n = 0, sum = 0, last = 0, slow = 0; map.on("render", () => { const t = performance.now(), d = t - last; last = t; if (d > 400 || document.hidden || PHOTO.busy || LITE.fixed) return; sum += d; if (++n < 40) return; const avg = sum/n; n = sum = 0;
-    slow = avg > 37 ? slow + 1 : 0; if (slow < 2) return; slow = 0;
-    const r = map.getPixelRatio(); if (r > 1.05) map.setPixelRatio(Math.max(1, r - 0.25)); else if (avg > 42 && !LITE.on){ LITE.on = true; TREES.listKey = ""; } }); }
+// Limit the drawing buffer on dense phone screens. Use actual render intervals
+// to recover detail when GPU load falls. Ignore idle frames and photo exports.
+{
+  let frames=0,sum=0,last=0,slow=0,fast=0,changed=0;
+  map.on("render",()=>{
+    const now=performance.now(),dt=now-last;last=now;
+    if(document.hidden||PHOTO.busy||LITE.fixed||!replayReady||dt>450||
+      (!state.playing&&!map.isMoving()&&!EX.on))return;
+    sum+=dt;
+    if(++frames<30)return;
+    const avg=sum/frames;sum=frames=0;
+    slow=avg>46?slow+1:0;fast=avg<36?fast+1:0;
+    if(now-changed<3500)return;
+    const mobile=phoneish(),r=map.getPixelRatio(),cap=screenRatio();
+    let target=r;
+    if(slow>=2){
+      if(r>1.05)target=Math.max(1,r-.25);
+      else if(!LITE.on){LITE.on=true;TREES.listKey=""}
+    }else if(fast>=3&&!map.isMoving()){
+      if(LITE.on){LITE.on=false;TREES.listKey=""}
+      else target=Math.min(cap,r+.25);
+    }else if(mobile&&r>cap+.05)target=cap;
+    else return;
+    slow=fast=0;
+    if(Math.abs(target-r)<.04)return;
+    changed=now;
+    requestAnimationFrame(()=>{if(!PHOTO.busy&&!document.hidden&&!graphicsLost)map.setPixelRatio(target)});
+  });
+}
 window.explore3dReady = true;

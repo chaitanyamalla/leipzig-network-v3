@@ -5,6 +5,9 @@ function signalPhase(angle,time){
   const t=(time+(Math.abs(Math.cos(angle))>.7071?36:0)+72000)%72;
   return t<29?2:t<32?1:t<71?0:3; // green, amber, red, red + amber
 }
+function controllerPhase(s){
+  return s.offset===undefined?signalPhase(s.angle,state.t):signalPhase(Math.PI/2,state.t+s.offset);
+}
 function signalPole(wide){
   const dark=[.08,.09,.10],metal=[.38,.42,.43],p=[];
   const height=wide?6.65:3.71;
@@ -36,7 +39,7 @@ function drawSignals(L,T,put,gx,gy,k,on){
     const i=p.wide?1:0;
     if(count[i]>=180||lights>714||!VIEW.sees(gx+p.x*k,gy+p.y*k,7,3))continue;
     put(L.signals[i],count[i]++,p.x,p.y,p.angle,.13);
-    const phase=signalPhase(p.angle,state.t);
+    const phase=controllerPhase(p);
     for(let h=0;h<=i;h++)for(let j=0;j<3;j++){
       const active=phase===j||phase===3&&j<2;
       if(!active)continue;
@@ -60,15 +63,15 @@ function trafficSignals(chunks,T){
   }
   T.signalGrid=grid;
 }
-function signalLimit(x,y,ux,uy){
+function signalLimit(x,y,ux,uy,speed=0){
   const list=CITYLOOK.traffic.signalGrid?.get(Math.floor(x/40)+','+Math.floor(y/40));
   let limit=Infinity;
   if(list)for(const s of list){
     if(ux*s.ux+uy*s.uy<.85)continue;
     const dx=s.cx-x,dy=s.cy-y,d=dx*s.ux+dy*s.uy;
-    if(d<1.6||d>27||Math.abs(dx*s.uy-dy*s.ux)>s.width/2+.24)continue;
-    const phase=signalPhase(s.angle,state.t);
-    if(phase!==2 && !(phase===1&&d<7))limit=Math.min(limit,Math.max(0,d-3.1));
+    if(d<1.6||d>39||Math.abs(dx*s.uy-dy*s.ux)>s.width/2+.24)continue;
+    const phase=controllerPhase(s);
+    if(phase!==2 && !(phase===1&&speed>1&&d-3.1<speed*.45+speed*speed/7))limit=Math.min(limit,Math.max(0,d-3.1));
   }
   return limit;
 }
