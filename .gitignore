@@ -7,3 +7,6 @@ node_modules/
 /data/
 /build/
 *.osm.pbf
+
+.wrangler/
+.dev.vars*

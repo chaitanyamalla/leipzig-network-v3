@@ -70,13 +70,14 @@ function showBillboard(b){
 }
 
 /* ---------------- visitor counter: one call per visit, a reload does not count again ---------------- */
+const staticMap = false;
 const VISITS = {n:null};
 function renderVisits(){
   const e = document.getElementById("visits"); if (!e || !VISITS.n) return;
   const f = v => v.toLocaleString(LANG === "de" ? "de-DE" : "en-GB");
   e.textContent = LANG === "de" ? `👁 ${f(VISITS.n.total)} Besuche · heute ${f(VISITS.n.today)}` : `👁 ${f(VISITS.n.total)} visits · ${f(VISITS.n.today)} today`; e.style.display = "";
 }
-if (!["localhost", "127.0.0.1"].includes(location.hostname) || new URLSearchParams(location.search).has("visits")) addEventListener("load", () => setTimeout(() => {
+if (!staticMap && (!["localhost", "127.0.0.1"].includes(location.hostname) || new URLSearchParams(location.search).has("visits"))) addEventListener("load", () => setTimeout(() => {
   const again = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
   fetch("/api/visits", {method:again ? "GET" : "POST"}).then(r => r.ok ? r.json() : null).then(d => { if (d && d.total > 0){ VISITS.n = d; renderVisits(); } }).catch(() => {});
 }, 2500));
@@ -110,7 +111,7 @@ function showFeedback(failed){
 }
 {
   const chip = $("fbBtn");
-  chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
+  chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = !staticMap && await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
   // on phones it sits in the corner of the map, under the zoom buttons
   const box = document.createElement("div"); box.id = "fbMap"; box.className = "maplibregl-ctrl maplibregl-ctrl-group"; box.innerHTML = `<button type="button" title="Feedback" aria-label="Feedback">${chip.querySelector("svg").outerHTML}</button>`; box.firstChild.onclick = e => { e.stopPropagation(); chip.click(); };
   document.querySelector(".maplibregl-ctrl-bottom-right").append(box);

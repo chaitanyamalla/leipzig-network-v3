@@ -184,3 +184,9 @@ The route check measures joins and distance to the nearest mapped rail every fou
 ### Local search
 
 Open the magnifying glass to look up a house number (for example **Augustusplatz 9a**), street, bridge, waterway or preset camera view. Search loads a name index on demand and a single address bucket for an exact street. Unmatched queries can use the existing Photon fallback. To rebuild the index, run `python3 scripts/search_index.py Leipzig.osm.pbf` with osmium and Shapely 2. OpenStreetMap contributors supply the data under ODbL. Coverage depends on mapped names and addresses. Run `node tests/jobs.cjs` to check timed stops and mobile search.
+
+### Cloudflare Pages
+
+Use the main branch, no framework preset, Node 22 or later, build command `node scripts/cloudflare.mjs` and output directory `build/pages`. Disable preview builds for the separate daily-data branch. Run in a clean checkout with no previous build/pages folder. Only the generated directory is public.
+
+This static build uses the email-app feedback fallback and skips the disconnected visit counter. It needs no API keys. The scheduled timetable still loads from GitHub. Browser storage including postcards is specific to the hostname.
