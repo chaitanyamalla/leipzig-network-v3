@@ -31,10 +31,10 @@ jobs:
           test -s build/pages/streets/index.json
       - name: Install deployment CLI
         run: npm install --prefix "$RUNNER_TEMP/pages" --no-audit --no-fund wrangler@4.177.0
-      - name: Publish to leipzig-network-v3.pages.dev
+      - name: Publish to leipzig-v3.pages.dev
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing Cloudflare deployment secrets"; exit 1; }
-          "$RUNNER_TEMP/pages/node_modules/.bin/wrangler" pages deploy build/pages --project-name leipzig-network-v3 --branch main --commit-hash "$GITHUB_SHA"
+          "$RUNNER_TEMP/pages/node_modules/.bin/wrangler" pages deploy build/pages --project-name leipzig-v3 --branch main --commit-hash "$GITHUB_SHA"

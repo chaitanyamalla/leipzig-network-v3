@@ -1,6 +1,6 @@
 # Leipzig Netz 3D · V3
 
-[Open the replay](https://leipzig-network-v3.vercel.app/) · [Deutsch](https://leipzig-network-v3.vercel.app/?lang=de) · [English](https://leipzig-network-v3.vercel.app/?lang=en)
+[Open the replay](https://leipzig-v3.pages.dev/) · [Deutsch](https://leipzig-v3.pages.dev/?lang=de) · [English](https://leipzig-v3.pages.dev/?lang=en)
 
 Explore Leipzig from the station roofline down to the tram window. This independent project by Malla builds on [V1](https://github.com/chaitanyamalla/leipzig-network-opnv) and [V2](https://github.com/chaitanyamalla/leipzig-network-v2/tree/acbce4475b388bbd48c976a4c308acdff5018613).
 
@@ -12,13 +12,13 @@ Explore Leipzig from the station roofline down to the tram window. This independ
 - **Cab rides** offers scheduled departures from six areas. The cab display shows simulated speed, replay time, the next stop and remaining distance. Change seats to look around.
 - **Layers → Street names** shows nearby named streets from OpenStreetMap at street zoom. The bottom label follows the map centre or your character. “Near” indicates a street more than 14 metres away. Rebuild the local index with `python scripts/street_names.py city.osm.pbf`.
 - **Layers → Trees** lets you select Light canopy, Full canopy or Hide trees. Light canopy is the default. Branches carry separate clusters of leaves, with larger foreground trees fading as you zoom in. Walking and driving keep obstacles visible. Hiding trees removes their shadows and collisions. The browser remembers the setting.
-- [City limits](https://leipzig-network-v3.vercel.app/?view=region) frames Leipzig. Panning, camera jumps and walking are limited to the simplified city perimeter. Neighbouring scenery remains visible across the shaded edge.
-- **Explore → Landmarks & historic buildings** searches by name and filters by category. Each destination has a shareable link. Try [Gohliser Schlösschen](https://leipzig-network-v3.vercel.app/?sight=w36232476), [Peterskirche](https://leipzig-network-v3.vercel.app/?sight=w40860490) or [Wackelturm](https://leipzig-network-v3.vercel.app/?sight=w191703248).
-- **Search** includes [Hauptbahnhof](https://leipzig-network-v3.vercel.app/?view=ramp), [Leutzsch](https://leipzig-network-v3.vercel.app/?view=lift), [Engelsdorf](https://leipzig-network-v3.vercel.app/?view=walkway) and [Leipzig Messe](https://leipzig-network-v3.vercel.app/?view=messe).
+- [City limits](https://leipzig-v3.pages.dev/?view=region) frames Leipzig. Panning, camera jumps and walking are limited to the simplified city perimeter. Neighbouring scenery remains visible across the shaded edge.
+- **Explore → Landmarks & historic buildings** searches by name and filters by category. Each destination has a shareable link. Try [Gohliser Schlösschen](https://leipzig-v3.pages.dev/?sight=w36232476), [Peterskirche](https://leipzig-v3.pages.dev/?sight=w40860490) or [Wackelturm](https://leipzig-v3.pages.dev/?sight=w191703248).
+- **Search** includes [Hauptbahnhof](https://leipzig-v3.pages.dev/?view=ramp), [Leutzsch](https://leipzig-v3.pages.dev/?view=lift), [Engelsdorf](https://leipzig-v3.pages.dev/?view=walkway) and [Leipzig Messe](https://leipzig-v3.pages.dev/?view=messe).
 
-[Georgiring](https://leipzig-network-v3.vercel.app/?view=ring) · [Wintergartenstraße signals](https://leipzig-network-v3.vercel.app/?view=crossing) · [Augustusplatz](https://leipzig-network-v3.vercel.app/?view=augustus) · [Hauptbahnhof cycle lane](https://leipzig-network-v3.vercel.app/?view=cycle)
+[Georgiring](https://leipzig-v3.pages.dev/?view=ring) · [Wintergartenstraße signals](https://leipzig-v3.pages.dev/?view=crossing) · [Augustusplatz](https://leipzig-v3.pages.dev/?view=augustus) · [Hauptbahnhof cycle lane](https://leipzig-v3.pages.dev/?view=cycle)
 
-[Zeppelinbrücke](https://leipzig-network-v3.vercel.app/?view=zeppelin) · [Leipzig Nord](https://leipzig-network-v3.vercel.app/?view=nord) · [Leipzig MDR](https://leipzig-network-v3.vercel.app/?view=mdr) · [Leutzsch](https://leipzig-network-v3.vercel.app/?view=leutzsch) · [Region](https://leipzig-network-v3.vercel.app/?view=region)
+[Zeppelinbrücke](https://leipzig-v3.pages.dev/?view=zeppelin) · [Leipzig Nord](https://leipzig-v3.pages.dev/?view=nord) · [Leipzig MDR](https://leipzig-v3.pages.dev/?view=mdr) · [Leutzsch](https://leipzig-v3.pages.dev/?view=leutzsch) · [Region](https://leipzig-v3.pages.dev/?view=region)
 
 ![Leipzig Hauptbahnhof in the V3 replay](docs/hauptbahnhof.jpg)
 
@@ -74,7 +74,7 @@ The tree layer combines 171,668 eligible [municipal tree records](https://openda
 
 ## Night lighting and mobile recovery
 
-[Open Könneritzbrücke at night](https://leipzig-network-v3.vercel.app/?view=elster&light=night). Streetlamps and moving headlights project light onto road and rail surfaces. Water reflections approximate nearby window groups and bridge lamps using camera position and ripple patterns. The projection can spill between overlapping road levels.
+[Open Könneritzbrücke at night](https://leipzig-v3.pages.dev/?view=elster&light=night). Streetlamps and moving headlights project light onto road and rail surfaces. Water reflections approximate nearby window groups and bridge lamps using camera position and ripple patterns. The projection can spill between overlapping road levels.
 
 ![Könneritzbrücke at night](docs/night.jpg)
 
@@ -82,7 +82,7 @@ Phones save the map camera, weather, lighting and replay controls in session sto
 
 ## Weiße Elster and Karl-Heine-Kanal
 
-[Canal arch](https://leipzig-network-v3.vercel.app/?view=canal) · [Könneritzbrücke](https://leipzig-network-v3.vercel.app/?view=elster) · [Rail bridge](https://leipzig-network-v3.vercel.app/?view=viaduct) · [Karl-Heine-Bogen](https://leipzig-network-v3.vercel.app/?view=bogen)
+[Canal arch](https://leipzig-v3.pages.dev/?view=canal) · [Könneritzbrücke](https://leipzig-v3.pages.dev/?view=elster) · [Rail bridge](https://leipzig-v3.pages.dev/?view=viaduct) · [Karl-Heine-Bogen](https://leipzig-v3.pages.dev/?view=bogen)
 
 ![Könneritzbrücke from the river](docs/elster.jpg)
 
@@ -96,7 +96,7 @@ To rebuild, run `python3 scripts/waterways.py Leipzig.osm.pbf /path/to/elevation
 
 ## Völkerschlachtdenkmal and See der Tränen
 
-[Monument and pool](https://leipzig-network-v3.vercel.app/?view=monument) · [Entrance stairs](https://leipzig-network-v3.vercel.app/?view=terrace)
+[Monument and pool](https://leipzig-v3.pages.dev/?view=monument) · [Entrance stairs](https://leipzig-v3.pages.dev/?view=terrace)
 
 ![Entrance court, stairs and reflecting pool](docs/monument-terrace.jpg)
 
@@ -190,3 +190,5 @@ Open the magnifying glass to look up a house number (for example **Augustusplatz
 Use the main branch, no framework preset, Node 22 or later, build command `node scripts/cloudflare.mjs` and output directory `build/pages`. Disable preview builds for the separate daily-data branch. Run in a clean checkout with no previous build/pages folder. Only the generated directory is public.
 
 This static build uses the email-app feedback fallback and skips the disconnected visit counter. It needs no API keys. The scheduled timetable still loads from GitHub. Browser storage including postcards is specific to the hostname.
+
+GitHub Actions deploys main to `leipzig-v3`. The separate `leipzig-v3-backup` project serves only the redirect in `scripts/pages-redirect` on the former leipzig-network-v3.pages.dev address. Keep that redirect out of the production build.
