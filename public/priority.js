@@ -1,6 +1,86 @@
 "use strict";
 // Ambient traffic and scheduled transit share the same local metre frame.
 const urgentCar=c=>!c.parked&&!c.returning&&(c.fleet===0||c.fleet===1);
+// A response affects only the conflicting trips. Keep a local timetable
+// delay, so pausing or drawing another frame cannot move a held vehicle.
+// Recover gradually after release, including when leaving street view.
+const transitHolds=new Map();
+function transitTime(trip){
+  const h=transitHolds.get(trip);
+  return !h||state.t<h.at?state.t:state.t-Math.max(0,h.delay-.15*(state.t-h.at));
+}
+function rescuePaths(T){
+  const paths=[];
+  for(const c of T.cars){
+    if(!urgentCar(c)||c.pending||c.retired)continue;
+    const points=[],a=streetCarPose(c);
+    // Keep the rear of a passing fire engine protected as well.
+    points.push([a[0]-4*Math.cos(a[2]),a[1]-4*Math.sin(a[2]),a[2],a[3]],a);
+    let q=c,s=c.s;
+    for(let i=0;i<12;i++){
+      const left=q.dir>0?q.ln.len-s:s;
+      const length=Math.min(left,78-(points.length-2)*3);
+      for(let d=3;d<=length;d+=3)points.push(lanePose(q.ln,q.dir,q.lane,s+q.dir*d));
+      if(left>length||points.length>=28)break;
+      points.push(lanePose(q.ln,q.dir,q.lane,q.dir>0?q.ln.len:0));
+      q=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
+      if(!q)break;
+      s=q.dir>0?0:q.ln.len;
+    }
+    paths.push({a,points});
+  }
+  return paths;
+}
+// Distance available to brake before a crossing. Test the actual route
+// ahead of the cab. Parallel streets and grade-separated paths do not yield.
+function transitClearance(v,paths,loc){
+  const nose=LAYOUT[v.type].nose;
+  for(let d=0;d<=66;d+=3){
+    const p=pointOnTrip(v,nose+d),[x,y]=loc(p.lon,p.lat);
+    let z;
+    for(const {points} of paths)for(const a of points){
+      if((x-a[0])**2+(y-a[1])**2>20)continue;
+      z??=tripZ(v,nose+d,p,v.bearing,v.type===0?"tram":"road");
+      if(Math.abs(z-a[3])>1.6)continue;
+      const before=pointOnTrip(v,nose+d-2),[bx,by]=loc(before.lon,before.lat);
+      const along=Math.abs((x-bx)*Math.cos(a[2])+(y-by)*Math.sin(a[2]));
+      if(along>.92*Math.hypot(x-bx,y-by))continue;
+      // A cab already in the conflict area must finish passing first.
+      return d<6?Infinity:Math.max(0,d-12);
+    }
+  }
+  return Infinity;
+}
+function stepTransitPriority(T,loc){
+  const dt=state.t-T.priorityTime;
+  T.priorityTime=state.t;
+  if(dt<0||dt>2||T.priorityData!==state.data){
+    transitHolds.clear();T.priorityData=state.data;
+  }
+  if(dt===0)return;
+  for(const [trip,h] of transitHolds){
+    h.limit=Infinity;h.rate=1;
+    if(state.t-h.at>h.delay/.15)transitHolds.delete(trip);
+  }
+  const paths=rescuePaths(T);
+  if(!paths.length)return;
+  for(const vehicle of state.vehicles||[]){
+    if(vehicle.type!==0&&vehicle.type!==3)continue;
+    const {trip,id}=vehicle;
+    const [x,y]=loc(vehicle.lon,vehicle.lat);
+    if(!paths.some(({a})=>Math.abs(x-a[0])<185&&Math.abs(y-a[1])<185))continue;
+    const h=transitHolds.get(trip);
+    const delta=dt>0&&dt<=2?dt:0;
+    const delay=h?Math.max(0,h.delay-.15*Math.max(0,state.t-delta-h.at)):0;
+    const time=state.t-delta-delay;
+    const pos=positionAt(trip,time)||(time<trip.stops[0][1]&&positionAt(trip,time+86400));
+    if(!pos||pos.tunnel)continue;
+    const limit=transitClearance({...vehicle,...pos,back:backNow.get(id)||0},paths,loc);
+    if(!Number.isFinite(limit))continue;
+    const rate=Math.min(1,Math.sqrt(limit/26),limit/(24*delta||1));
+    transitHolds.set(trip,{at:state.t,delay:delay+delta*(1-rate),limit,rate});
+  }
+}
 function streetBody(c){
   const f=FLEET[c.fleet];
   return {l:f?f.half+.11:[2.1,2.38,2.47][c.k],w:f?f.w+.06:[.92,.94,.98][c.k]};
@@ -76,7 +156,7 @@ function yieldCorner(c,m){
     const room=Math.min(3,(q.dir>0?q.s:q.ln.len-q.s)-.1);
     if(room<.4)continue;
     const pose=streetCarPose({...q,s:q.s-q.dir*.35});
-    if(occupiedSpace(q,vehicleBox(q,pose))||boxHit(pose[0],pose[1],q.body.l,q.body.w,true))continue;
+    if(railConflict(vehicleBox(q,pose),4)||occupiedSpace(q,vehicleBox(q,pose))||boxHit(pose[0],pose[1],q.body.l,q.body.w,true))continue;
     q.back=room;q.giveTime=2;q.clearing=0;q.queueTime=0;
     return;
   }
@@ -86,9 +166,11 @@ function yieldCorner(c,m){
 function crossingPath(T,req,q){
   const c=req.c;
   if(!q)return;
-  const budget=req.controlled?46:38;
+  const linked=!!req.signal?.s.key;
+  const budget=linked?125:req.controlled?46:38;
   let length=0;
-  while(q&&q.ln.len<=(req.controlled?24:19)&&length+q.ln.len<=budget&&(req.chain?.length||0)<5){
+  while(q&&!q.ln.gateSignal&&(linked?!q.ln.ringExit:q.ln.len<=(req.controlled?24:19))&&
+        length+q.ln.len<=budget&&(req.chain?.length||0)<(linked?15:5)){
     const choices=T.links.choices(q.ln,q.dir);
     const next=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
     if(!next||next.ln===c.ln)break;
@@ -103,6 +185,9 @@ function crossingPath(T,req,q){
   }
 }
 function crosses(a,b){
+  if(a.controller!==undefined&&a.controller===b.controller){
+    return !a.line||a.line!==b.line;
+  }
   const nearby=(p,q)=>Math.abs(p.z-q.z)<1.65&&Math.hypot(p.x-q.x,p.y-q.y)<Math.max(p.radius,q.radius)+2.5;
   if(nearby(a,b)){
     // Opposing through lanes can proceed together when both swept
@@ -120,28 +205,41 @@ function crosses(a,b){
   if(b.chain)for(const q of b.chain)if(nearby(a,q))return true;
   return false;
 }
-function turnFree(c,from,to){
+// The leader can still be in the turn or over the exit seam. Following
+// distance is enforced by driveCar and by the per-step footprint check.
+function movingLeader(c,m,line){
+  return line&&m.crossing?.line===line&&m.v*m.go>2&&
+    (m.ln!==c.ln||m.dir===c.dir&&(m.s-c.s)*c.dir>0);
+}
+function turnFree(c,from,to,line){
   const curve=junctionCurve(from,to);
   for(let i=0;i<=6;i++){
     const b=vehicleBox(c,curvePose(curve,i/6));
-    if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))return false;
+    const m=spaceBlocker(c,b);
+    if(railConflict(b,8)||m&&!movingLeader(c,m,line)||boxHit(b.x,b.y,b.l,b.w,true))return false;
   }
   return true;
 }
 function trafficExitFree(T,c,q,req){
   const left=c.dir>0?c.ln.len-c.s:c.s;
   if(left<req.hold+6&&q){
-    if(!turnFree(c,c,q))return false;
-    if(req.chain)for(const item of req.chain)if(!turnFree(c,item.from,item.to))return false;
+    if(!turnFree(c,c,q,req.line))return false;
+    if(req.chain)for(const item of req.chain)if(!turnFree(c,item.from,item.to,req.line))return false;
   }
   // Look beyond short centreline fragments for enough room for the entire
   // vehicle, even when the next junction is just a few metres away.
   let distance=0;
-  const needed=Math.max(10+2*c.body.l,req.radius+2*c.body.l+4)+(req.extend||0);
-  for(let i=0;q&&i<10&&distance<needed;i++){
+  let needed=Math.max(10+2*c.body.l,req.radius+2*c.body.l+4)+(req.extend||0);
+  for(let i=0;q&&i<16&&distance<needed;i++){
+    if(q.ln.gateSignal&&distance+q.ln.len-q.ln.gateSignal.back<needed)return false;
     for(const m of q.ln.flow[q.dir]){
       if(m===c||m.pending||rescuePass(c,m))continue;
       const gap=distance+(q.dir>0?m.s:q.ln.len-m.s)-m.body.l;
+      if(movingLeader(c,m,req.line)&&gap+left>6){
+        // Keep one spare car length at the exit for each leader.
+        needed+=2*m.body.l+2;
+        continue;
+      }
       if(gap<needed&&(!urgentCar(c)||(!c.onTramLane&&(!m.yielding||q.ln.hw<3.6))))return false;
     }
     const p=lanePose(q.ln,q.dir,q.lane,q.dir>0?0:q.ln.len);
@@ -150,9 +248,13 @@ function trafficExitFree(T,c,q,req){
     for(let d=2;d<Math.min(q.ln.len,needed-distance);d+=3){
       const pose=lanePose(q.ln,q.dir,q.lane,q.dir>0?d:q.ln.len-d);
       if(boxHit(pose[0],pose[1],1.6,c.body.w,true))return false;
+      if(left<req.hold+6&&railConflict(vehicleBox(c,pose),req.signal?.s.key?14:8))return false;
       // A neighbouring or merging queue may occupy this exit even if
       // its cars belong to another lane object.
-      if(left<req.hold+3&&d>5&&occupiedSpace(c,vehicleBox(c,pose)))return false;
+      if(left<req.hold+3&&d>5){
+        const m=spaceBlocker(c,vehicleBox(c,pose));
+        if(m&&!movingLeader(c,m,req.line))return false;
+      }
     }
     distance+=q.ln.len;
     if(distance<needed)q=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
@@ -199,6 +301,7 @@ function tramPass(T,c){
     candidates.push(off);
   }
   for(const off of candidates.sort((a,b)=>a-b)){
+    const railAt=d=>railConflict({x:x+u*d-v*off,y:y+v*d+u*off,z,u,v,l:2.5,w:c.body.w+.35},6);
     let ok=true;
     for(let d=-5;d<=23;d+=4){
       const tx=X+u*d-v*off,ty=Y+v*d+u*off;
@@ -214,7 +317,7 @@ function tramPass(T,c){
     if(!ok)continue;
     // Keep an approach buffer behind and in front of the passing section.
     for(let d=-32;d<=52;d+=4){
-      if(boxHit(x+u*d-v*off,y+v*d+u*off,3,c.body.w+.35,true)){ok=false;break}
+      if(railAt(d)||boxHit(x+u*d-v*off,y+v*d+u*off,3,c.body.w+.35,true)){ok=false;break}
     }
     if(ok)return -off;
   }
@@ -267,7 +370,7 @@ function emergencyCorridor(T,e){
     for(const other of T.signals){
       if(s.controller!==undefined?other.controller!==s.controller:
          Math.hypot(s.cx+s.ux*14-other.cx-other.ux*14,s.cy+s.uy*14-other.cy-other.uy*14)>26)continue;
-      other.rescuePhase=other===s?(narrow?2:controllerPhase(s)):0;
+      other.rescuePhase=other===s?(narrow||s.controller!==undefined?2:controllerPhase(s)):0;
     }
   }
 }
@@ -299,7 +402,7 @@ function orderApproaches(candidates){
 function planStreetTraffic(T){
   ROAD_SPACE.clear();
   const now=Dispatch.clock();
-  for(const s of T.signals||[])s.rescuePhase=undefined;
+  for(const s of T.signals||[]){s.rescuePhase=undefined;s.interlock=false}
   const candidates=[],active=[],urgent=[];
   // Existing traffic takes precedence over a newly streamed or recycled car.
   for(const c of T.cars){
@@ -314,22 +417,23 @@ function planStreetTraffic(T){
     if(c.retired)continue;
     if(c.pending){
       const b=vehicleBox(c,streetCarPose(c));
-      if(occupiedSpace(c,b))continue;
+      if(occupiedSpace(c,b)||railConflict(b,4))continue;
       reserveSpace(c,b);c.pending=false;c.go=urgentCar(c)?1:0;
     }
     if(c.stopGap<14)c.targetShift=Dispatch.pullOver(c,c.unit);
     if(c.parked){c.clearing=0;c.blockedTime=0;continue}
     if(c.back>0||c.giveTime>0)continue;
     if(urgentCar(c))urgent.push(c);
+    if(c.ln.gateSignal&&c.clearing>0&&c.crossing?.controller!==c.ln.gateSignal.controller)c.clearing=0;
     if(c.clearing>0){
-      if(!(c.blockedTime>2)||c.crossing&&Math.hypot(c.box.x-c.crossing.x,c.box.y-c.crossing.y)<c.crossing.radius)active.push({...c.crossing,responder:urgentCar(c)});
+      if(c.crossing?.controller!==undefined||!(c.blockedTime>2)||c.crossing&&Math.hypot(c.box.x-c.crossing.x,c.box.y-c.crossing.y)<c.crossing.radius)active.push({...c.crossing,responder:urgentCar(c)});
       continue;
     }
     const left=c.dir>0?c.ln.len-c.s:c.s;
-    if(left>(urgentCar(c)?65:36))continue;
+    if(left>(urgentCar(c)?70:c.ln.gateSignal?55:36))continue;
     const opts=T.links.choices(c.ln,c.dir);
     if(!opts.length)continue;
-    if(opts.length===1&&opts[0].dot>.86&&!c.ln.junction?.[c.dir]){
+    if(!c.ln.gateSignal&&opts.length===1&&opts[0].dot>.86&&!c.ln.junction?.[c.dir]){
       // A short approach stub cannot hold a waiting car beyond the bend.
       const q=opts[0];
       if(q.ln.len>14)continue;
@@ -339,16 +443,22 @@ function planStreetTraffic(T){
     const p=c.dir>0?c.ln.pts.at(-1):c.ln.pts[0];
     const radius=Math.min(9,Math.max(4,...opts.map(q=>q.ln.hw+1)));
     const b=c.box;
-    const signal=approachSignal(b,left);
+    const pole=c.ln.gateSignal;
+    const signal=pole?{s:pole,distance:left-pole.back}:approachSignal(b,left);
     const hold=Math.max(radius+c.body.l+1,signal?left-signal.distance+c.body.l+1:0);
-    candidates.push({c,left,x:p[0],y:p[1],z:p[2],radius,hold,controlled:!!signal,signal});
+    candidates.push({c,left,x:p[0],y:p[1],z:p[2],radius,hold,controlled:!!signal,signal,controller:signal?.s.controller});
   }
   for(const e of urgent){emergencyCorridor(T,e);releaseRescue(T,e)}
+  // Do not invite another approach until the rear of the last vehicle
+  // has cleared all islands, even if the nominal clock has changed.
+  for(const r of active)if(r.controller!==undefined)
+    for(const s of T.signals||[])if(s.controller===r.controller&&s.offset!==r.offset)s.interlock=true;
   orderApproaches(candidates);
   for(const req of candidates){
     const {c,left,x,y,z,hold}=req,b=c.box;
     req.responder=urgentCar(c);
     const q=nextStreet(c);
+    if(q&&req.controlled)req.line=q.ln.curve?q.ln.r:junctionCurve(c,q);
     if(left<hold+6||req.responder){
       crossingPath(T,req,q);
       if(q?.dot>.998&&Math.abs(q.lane-c.lane)<.3){
@@ -357,10 +467,14 @@ function planStreetTraffic(T){
           req.through={x:p[0],y:p[1],u:b.u,v:b.v,w:b.w};
       }
     }
-    const conflict=active.some(r=>(!c.escape||r.responder)&&crosses(req,r));
+    const conflict=active.some(r=>(!c.escape||r.responder||
+      req.controller!==undefined&&req.controller===r.controller&&r.offset!==req.signal.s.offset)&&crosses(req,r));
     const inside=left<hold-.5;
-    const red=!req.responder&&req.signal&&req.signal.distance>=1.6&&
-      mustBrake(req.signal.s,req.signal.distance-(c.extra||0),c.v*(c.go??1));
+    // A tram stopped short specifically to yield must not also lock
+    // out its responder. Actual footprints remain reserved in either case.
+    const red=req.signal&&req.signal.distance>=1.6&&(req.responder
+      ?req.signal.s.railBlocked
+      :mustBrake(req.signal.s,req.signal.distance-(c.extra||0),c.v*(c.go??1)));
     if(red){
       c.gate=Math.max(0,left-hold);
       continue;
@@ -371,7 +485,7 @@ function planStreetTraffic(T){
     }
     if(left<hold+1.5){
       c.clearing=left+req.radius+c.body.l+1+(req.extend||0);
-      c.crossing={x,y,z,radius:req.radius,through:req.through,
+      c.crossing={x,y,z,radius:req.radius,through:req.through,controller:req.controller,offset:req.signal?.s.offset,line:req.line,
         chain:req.chain?.map(({x,y,z,radius})=>({x,y,z,radius}))};
       active.push(req);
     }else if(!(c.blockedTime>2)&&(urgentCar(c)||left<hold+5))active.push(req);
@@ -385,7 +499,7 @@ function moveStreetCar(c,dt){
     if(c.back>0){
       const d=Math.min(dt*1.35,c.back),s=c.s-c.dir*d;
       const p=streetCarPose({...c,s}),b=vehicleBox(c,p);
-      if(occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))c.back=0;
+      if(railConflict(b,4)||occupiedSpace(c,b)||boxHit(b.x,b.y,b.l,b.w,true))c.back=0;
       else{c.s=s;c.back-=d;reserveSpace(c,b)}
     }else c.giveTime-=dt;
     return true;
@@ -418,6 +532,10 @@ function moveStreetCar(c,dt){
       pose=streetCarPose({...c,...q,entry:c.exit||junctionCurve(c,q),exit:null,s:q.dir>0?-left:q.ln.len+left});
     }else pose=streetCarPose(c);
     b=vehicleBox(c,pose);
+    if(railConflict(b)&&!railConflict(c.box)){
+      c.s=oldS;c.shift=oldShift;c.go=0;
+      return clear;
+    }
     const blocker=spaceBlocker(c,b);
     if(blocker){
       c.s=oldS;c.shift=oldShift;c.go=0;

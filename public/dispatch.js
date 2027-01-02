@@ -170,7 +170,7 @@ const Dispatch={
       // Between clock scrubs the local physics owns the active leg. A
       // schedule sample can roll over while braking just before a handoff.
       const sample=this.sample(u,now);
-      const local=old&&!jump&&!old.pending&&!old.retired&&(!state.playing||state.speed===1)&&
+      const local=old&&!jump&&!old.pending&&!old.retired&&(!state.playing||state.speed<=5)&&
         old.ln===this.lanes.get(this.lines[u.route[old.leg]][0]);
       const {f,left}=sample,i=local?old.leg:sample.i,q=this.lane(u,i);
       if(!q)continue;

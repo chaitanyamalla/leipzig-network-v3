@@ -1439,7 +1439,9 @@ function streetLinks(chunks,G){
       grid.get(k).push({x,y,z,ln,dir,angle:a+(dir<0?Math.PI:0)});
     }
   }
+  if(chunks.some(ch=>ch.extra.some(l=>l.gateSignal)))ringGuides(active,G);
   function choices(ln,dir){
+    if(ln.guide&&dir===1)return [ln.guide];
     if(dir in ln.next)return ln.next[dir];
     const [x,y,a,z]=lanePoint(ln,dir===1?ln.len:0,0);
     const options=[];
@@ -1460,6 +1462,10 @@ function streetLinks(chunks,G){
   }
   function next(ln,dir,seed){
     const paths=choices(ln,dir);
+    if(ln.ringNext&&dir===1){
+      const through=paths.find(q=>q.ln.r.uid===ln.ringNext);
+      if(through)return through;
+    }
     if(seed!==undefined&&paths.length>1){
       const p=ln.pts[dir>0?ln.pts.length-1:0];
       const roll=hash2(Math.round(p[0]),Math.round(p[1]),seed);
@@ -1482,12 +1488,26 @@ function streetLinks(chunks,G){
   return {active,next,longEnough,choices};
 }
 function lanePose(ln,dir,lane,s){
+  if(ln.curve)return guidePoint(ln,s);
   const p=lanePoint(ln,s,-dir*lane);
   if(dir<0)p[2]+=Math.PI;
   return p;
 }
 // Cubic tangent to both driving lanes, shared across the handoff.
 function junctionCurve(c,q){
+  // Cache by both directed lanes. Dispatch and ambient cars can share
+  // a turn, including its steering tangents, without per-car geometry.
+  const ln=c.ln;
+  const lines=ln.turns??=new WeakMap();
+  let paths=lines.get(q.ln);
+  if(!paths)lines.set(q.ln,paths=[]);
+  const known=paths.find(p=>p.inPts===ln.pts&&p.outPts===q.ln.pts&&p.from===c.dir&&p.to===q.dir&&p.lane===c.lane&&p.out===q.lane);
+  if(known)return known;
+  const curve=makeTurn(c,q);
+  paths.push(Object.assign(curve,{inPts:ln.pts,outPts:q.ln.pts,from:c.dir,to:q.dir,lane:c.lane,out:q.lane}));
+  return curve;
+}
+function makeTurn(c,q){
   const span=Math.min(8,c.ln.len*.46,q.ln.len*.46);
   const a=lanePose(c.ln,c.dir,c.lane,c.dir>0?c.ln.len-span:span);
   const b=lanePose(q.ln,q.dir,q.lane,q.dir>0?span:q.ln.len-span);
@@ -1560,7 +1580,7 @@ function refreshTraffic(G){
   T.links=streetLinks(chunks,G);
   for (const ch of chunks) for (const ln of ch.extra){
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
-    const n = ln.len<18?0:Math.floor(ln.len*(LANE_DENS[ln.cls] || 0)+hash2(seed,7,23)*.75);
+    const n = ln.len<18||ln.ringInside?0:Math.floor(ln.len*(LANE_DENS[ln.cls] || 0)+hash2(seed,7,23)*.75);
     for (let i = 0; i < n && cars.length < capC; i++){
       const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1), lane = freeLane(ln, dir, G); if (lane === null) continue;       // this lane belongs to the tram
       const origin={ln,dir,lane}, prior=old.get(ln.r)?.[i];
@@ -1570,7 +1590,7 @@ function refreshTraffic(G){
         continue;
       }
       if(!T.links.longEnough(ln,dir,Math.abs(seed)+i))continue;
-      cars.push({pending:true,origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:8+hash2(seed, i, 3)*(ln.len-16), dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
+      cars.push({pending:true,origin,seed:Math.abs(seed)+i,slot:i,k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:8+hash2(seed, i, 3)*Math.max(0,ln.len-16-(ln.gateSignal?.back||0)), dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
                  lane, col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk || ln.path){
@@ -1651,35 +1671,84 @@ function freeLane(ln, dir, G){
   }
   return (c[dir] = null);
 }
-// trams, trains and buses as boxes in the metres of the traffic; "ahead": the track just in front of a moving tram
+// Rail and bus envelopes in local street coordinates.
 // A vehicle is tested only against nearby transit. File each obstacle
 // in every 64 m cell touched by its clearance box, once per frame.
-const TBOX=new Map();
+const TBOX=new Map(),railSweep=new Map();
 const obstacleKey=(x,y)=>Math.floor(x/64)*65536+Math.floor(y/64);
 function trafficBoxes(G,T){
-  TBOX.clear();
-  function add(p,r){
+  TBOX.clear();railSweep.clear();
+  function add(p,r,grid=TBOX){
     for(let i=Math.floor((p[0]-r)/64);i<=Math.floor((p[0]+r)/64);i++)
       for(let j=Math.floor((p[1]-r)/64);j<=Math.floor((p[1]+r)/64);j++){
         const key=i*65536+j;
-        if(!TBOX.has(key))TBOX.set(key,[]);
-        TBOX.get(key).push(p);
+        if(!grid.has(key))grid.set(key,[]);
+        grid.get(key).push(p);
       }
   }
   const loc=(lon,lat)=>{
     const q=maplibregl.MercatorCoordinate.fromLngLat({lng:lon,lat},0);
     return [(q.x-G.x)/G.m,-(q.y-G.y)/G.m];
   };
+  stepTransitPriority(T,loc);
   for(const c of CAR_RECTS){
+    if(c.type!==3)continue;
     const [x,y]=loc(c.lon,c.lat);
     if(Math.abs(x-T.cx)>900||Math.abs(y-T.cy)>900)continue;
     const a=c.brg*Math.PI/180;
     add([x,y,Math.sin(a),Math.cos(a),c.hl,c.hw],Math.hypot(c.hl+2,c.hw+2));
   }
-  for(const p of TRAM_AHEAD){
-    const v=loc(p[0],p[1]);
-    if(Math.abs(v[0]-T.cx)<900&&Math.abs(v[1]-T.cy)<900)add(v,3);
+  // The street layer renders before the transit layer. Build the rail
+  // envelope directly from this replay time, not the previous GL frame.
+  for(const vehicle of state.vehicles||[]){
+    if(vehicle.type!==0&&vehicle.type!==2)continue;
+    const pos=positionNow(vehicle.trip);
+    if(!pos||pos.tunnel)continue;
+    const [x,y]=loc(pos.lon,pos.lat);
+    if(Math.abs(x-T.cx)>950||Math.abs(y-T.cy)>950)continue;
+    const train=vehicle.type===2,half=LAYOUT[vehicle.type].nose;
+    const v={...vehicle,si:pos.si,dist:pos.dist,back:backNow.get(vehicle.id)||0};
+    const clock=transitTime(v.trip),time=clock<v.trip.stops[0][1]?clock+86400:clock;
+    const limit=transitHolds.get(v.trip)?.limit??270;
+    // Predict distance along the actual track, respecting station dwells
+    // and bends. Reserve the complete consist and the swept nose.
+    let d=-half;
+    function point(offset){
+      const p=pointOnTrip(v,offset),q=loc(p.lon,p.lat);
+      q.push(tripZ(v,offset,p,pos.bearing,train?"rail":"tram"));
+      return q;
+    }
+    let a=point(d);
+    for(let sec=0;sec<=14;sec+=2){
+      let end=half;
+      if(sec){
+        const next=positionAt(v.trip,time+sec);
+        if(!next)break;
+        end+=next.dist-pos.dist;
+        for(let i=pos.si;i<next.si;i++)end+=tripSeg(v.trip,i).total;
+      }
+      end=Math.min(end,half+Math.min(limit,270));
+      while(d<end-.001){
+        d=Math.min(end,d+5);
+        const b=point(d),dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+        if(len>.01){
+          const box={x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,z:(a[2]+b[2])/2,
+            u:dx/len,v:dy/len,l:len/2+.24,w:train?1.77:1.47,sec,yielding:limit===0};
+          add([box.x,box.y,box],18,railSweep);
+        }
+        a=b;
+      }
+    }
   }
+  updateRailSignals(T,loc);
+}
+function railConflict(box,horizon=0){
+  const cell=railSweep.get(obstacleKey(box.x,box.y));
+  if(cell)for(const item of cell){
+    const train=item[2];
+    if(train.sec<=horizon&&footprintsMeet(box,train))return true;
+  }
+  return false;
 }
 function boxHit(x,y,gl,gw,ahead=false){
   const cell=TBOX.get(obstacleKey(x,y));
@@ -1701,6 +1770,15 @@ function driveCar(c, dt){                                 // returns false while
   // Speed-dependent spacing, with a hard minimum even on slow frames.
   const speed=c.v*(c.go??1),remaining=c.dir>0?c.ln.len-c.s:c.s;
   let limit=c.gate;
+  // Mid-run crossings also occur away from road junctions. Brake
+  // progressively before reaching a reserved rail corridor.
+  if(!committed&&railSweep.size){
+    const reach=Math.min(39,7+speed*speed/6);
+    for(let d=1;d<=Math.min(reach,remaining);d+=2){
+      const probe=vehicleBox(c,lanePose(c.ln,c.dir,c.lane,c.s+c.dir*d));
+      if(railConflict(probe,6)){limit=Math.min(limit,Math.max(0,d-2.5));break}
+    }
+  }
   if(c.stopGap<Infinity){
     limit=Math.min(limit,c.stopGap);
     want=Math.min(want,Math.sqrt(5*c.stopGap)/c.v);
@@ -1842,17 +1920,29 @@ const cityStreetsLayer = {
       const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
       Dispatch.sync(T);
       const fleetNow=Dispatch.clock();
-      trafficBoxes(G, T);
-      planStreetTraffic(T);
+      trafficBoxes(G,T);
+      // Clock time rather than repaint count controls local traffic. Short
+      // integration steps preserve turn handoffs on slower phone frames.
+      const delta=state.t-T.roadTime;
+      T.roadTime=state.t;
+      const elapsed=!moving||!(delta>0)?0:state.speed>5?dt*5:delta<1?Math.min(delta,.5):0;
+      const steps=Math.max(1,Math.ceil(elapsed/.125));
+      for(let step=1;step<=steps;step++){
+        T.stepTime=state.t-elapsed*(steps-step)/steps;
+        planStreetTraffic(T);
+        for(const c of T.cars){
+          if(step===1)c.previousSpeed=c.v*(c.go??1);
+          c.elapsed=(c.elapsed||0)+elapsed/steps;
+          if(phone&&!c.unit&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
+          c.clear=moveStreetCar(c,Math.min(.25,c.elapsed));
+          c.elapsed=0;
+        }
+      }
+      T.stepTime=undefined;
       drawSignals(this,T,put,gx,gy,k,z>=16);
-      for (const c of T.cars){
-        // Offscreen traffic keeps moving at a lower simulation frequency.
-        c.elapsed=(c.elapsed||0)+dt*moving;
-        if(phone&&!c.unit&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
-        const priorSpeed=c.v*(c.go??1);
-        const clear=moveStreetCar(c,Math.min(.25,c.elapsed));
-        c.elapsed=0;
-        if(c.unit&&!c.retired&&!c.pending&&moving&&state.speed===1)Dispatch.record(c,fleetNow);
+      for(const c of T.cars){
+        const priorSpeed=c.previousSpeed,clear=c.clear&&!c.pending&&!c.retired;
+        if(c.unit&&!c.retired&&!c.pending&&elapsed&&state.speed<=5)Dispatch.record(c,fleetNow);
         const frame=c.unit&&fleetWatch?.unit===c.unit&&fleetWatch.frame;
         const [x,y,a,zz]=frame&&frame.g===G?frame.pose:streetCarPose(c);
         if (!clear) continue;

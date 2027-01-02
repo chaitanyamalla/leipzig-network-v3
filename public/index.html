@@ -2001,7 +2001,7 @@ const vehicleLayer = {
         this.bodyDims[name] = {hl:Math.max(-b.min.x, b.max.x), hw:Math.max(-b.min.y, b.max.y)};
       }
     }
-    CAR_RECTS.length = 0; TRAM_AHEAD.length = 0;                 // solid bodies for the walk/drive mode
+    CAR_RECTS.length = 0;                 // solid bodies for the walk/drive mode
     const BKIND = {0:"tram", 2:"rail", 3:"road"};
     let near = false; if (typeof signStart === "function") signStart(this);
     const placeCar = (model, veh, centre, half, flip) => {
@@ -2019,7 +2019,7 @@ const vehicleLayer = {
       near = false; if (!hidden || model==="headlight") put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
       if (near && typeof signPut === "function") signPut(this, model, veh, m4);          // the line number on its front
       const d = this.bodyDims[model];
-      if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
+      if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, type:veh.type, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
     };
     let hidden = false;
@@ -2038,7 +2038,6 @@ const vehicleLayer = {
       veh.si = live.si;
       const lay = LAYOUT[veh.type] || LAYOUT[3];
       hidden = mine;                                                    // you sit in this one: explore3d.js draws its inside
-      if (veh.type !== 3 && !live.atStop && map.getZoom() > 15.4) for (const d of [4, 9, 14, 19]){ const q = pointOnTrip(veh, lay.nose + d); TRAM_AHEAD.push([q.lon, q.lat]); }
       let frontBrg = 0;
       lay.cars.forEach(([model, centre, flip], n) => {
         const b = placeCar(model, veh, centre, lay.half, flip);
@@ -2119,7 +2118,7 @@ try { const v = JSON.parse(localStorage.getItem("exStyle") || "{}");
 function saveExStyle(){ try { localStorage.setItem("exStyle", JSON.stringify({vtype:EX.vtype, colors:EX.colors})); } catch(_){} }
 const exColor = () => EX.mode === "walk" ? EX.colors.walk : (EX.colors[EX.vtype] || VEH[EX.vtype].color);
 const EX_MIN_ZOOM = 15;
-const CAR_RECTS = [], TRAM_AHEAD = [];
+const CAR_RECTS = [];
 const COL = {lon0:0, lat0:0, kx:1, ky:1, polys:[], grid:new Map(), cell:8, at:0, stale:true};
 map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) COL.stale = true; });
 const exK = lat => [111320*Math.cos(lat*Math.PI/180), 110574];      // metres per degree lon / lat
@@ -5298,9 +5297,10 @@ function retimeTrip(trip){
 // Trips that run past midnight have GTFS times above 24:00. The replay clock
 // wraps at 24:00, so in the early hours look those trips up at t + 24 h.
 function positionNow(trip){
-  if (state.data.meta.carryover) return positionAt(trip, state.t);
-  return positionAt(trip, state.t) ||
-    (trip.stops[trip.stops.length-1][0] > 86400 ? positionAt(trip, state.t + 86400) : null);
+  const clock=transitTime(trip);
+  if (state.data.meta.carryover) return positionAt(trip, clock);
+  return positionAt(trip, clock) ||
+    (trip.stops[trip.stops.length-1][0] > 86400 ? positionAt(trip, clock + 86400) : null);
 }
 
 // Position + heading of a trip at time t, or null. Stops: [arr,dep,lon,lat,name]
@@ -5862,19 +5862,19 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="survey.js?v=roof2"></script>
 <script src="architecture.js"></script>
 <script src="rail-detail.js"></script>
-<script src="signals.js?v=traffic3"></script>
+<script src="signals.js?v=ring4"></script>
 <script src="night.js"></script>
 <script src="junctions.js?v=traffic3"></script>
-<script src="dispatch.js?v=traffic3"></script>
+<script src="dispatch.js?v=ring4"></script>
 <script src="fleet.js?v=traffic3"></script>
 <script src="crews.js"></script>
-<script src="priority.js?v=traffic3"></script>
-<script src="city3d.js?v=traffic3"></script>
+<script src="priority.js?v=ring4"></script>
+<script src="city3d.js?v=ring4"></script>
 <script src="scene3d.js"></script>
 <script src="monument.js"></script>
 <script src="landmarks3d.js"></script>
 <script src="models3d.js?v=traffic3"></script>
-<script src="cab.js"></script>
+<script src="cab.js?v=ring4"></script>
 <script src="explore3d.js"></script>
 <script src="extras.js?v=fb2"></script>
 <script src="stations3d.js"></script>

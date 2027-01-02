@@ -21,7 +21,8 @@ function cabDisplay(L,I,V,end,veh){
   const scale=Math.min(.91,.97*innerWidth/innerHeight);
   screen.matrix.scale(new THREE.Vector3(scale,scale,1));
   const pos=veh.pos;
-  const before=positionAt(veh.trip,state.t-.4),after=positionAt(veh.trip,state.t+.4);
+  const clock=transitTime(veh.trip),rate=transitHolds.get(veh.trip)?.rate??1;
+  const before=positionAt(veh.trip,clock-.4*rate),after=positionAt(veh.trip,clock+.4*rate);
   const speed=before&&after&&!pos.atStop?Math.round(distM([before.lon,before.lat],[after.lon,after.lat])*4.5):0;
   const remaining=Math.max(0,Math.round(pos.seg.total-pos.dist));
   const key=[veh.trip.id,speed,remaining,Math.floor(state.t),LANG,pos.next].join("/");

@@ -18,7 +18,8 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    const jams=[];let passes=0,longest=0,bumps=0,stuck=0,active=0,passed=0,yields=0;
    const urgent=Dispatch.units.filter(u=>u.k<2),metrics=urgent.map(u=>[u.id,0,0]);
    // Advance road traffic without freezing a timetable vehicle in its path.
-   TBOX.clear();
+   TBOX.clear();railSweep.clear();
+   for(const s of T.signals)s.railRed=s.railBlocked=false;
    const start=performance.now();
    let frozen=0;
    for(let j=0;j<1200;j++){
