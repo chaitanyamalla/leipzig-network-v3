@@ -129,11 +129,15 @@ for site in sorted(sites):
     if candidates:min(candidates,key=lambda g:math.dist(g[0][:2],site[:2])).append(site)
     else:groups.append([site])
 timings=defaultdict(dict)
-for group in groups:
+for controller,group in enumerate(groups):
     x,y,axis,*_=group[0]
     offset=(round(x)*13+round(y)*17)%26
-    for _,_,angle,key,idx in group:
-        timings[key][idx]=offset+(36 if abs(math.cos(angle-axis))<.7071 else 0)
+    # One stop bar per slot. Compile once so the phase of a junction
+    # never depends on which neighbouring map chunks have loaded.
+    count=max(2,len(group))
+    slot=max(15,72//count)
+    for i,(_,_,angle,key,idx) in enumerate(sorted(group,key=lambda s:s[2])):
+        timings[key][idx]=[offset-i*slot,slot,slot*count,controller]
 with (root/'junctions.js').open('a') as output:
     output.write('const SIGNAL_TIMES='+json.dumps(timings,separators=(',',':'))+';\n')
 print(len(sites),'stop bars,',len(groups),'simulated controllers')

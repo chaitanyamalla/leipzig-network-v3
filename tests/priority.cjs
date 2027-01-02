@@ -58,6 +58,28 @@ const assert=require("node:assert/strict"),{chromium}=require("playwright");
    }
    T.links={next(ln){const out=ln===west?east:ln===south?north:null;return out&&{ln:out,dir:1,lane:1.6,dot:1}},
      choices(ln){return this.next(ln)?[this.next(ln)]:[]}};
+   // A minor road with green wins over the primary road. Change the
+   // light immediately after commitment. The first driver must clear.
+   const saved=state.t;
+   south.cls="minor";
+   const redCar=car(west,75),greenCar=car(south,75);
+   T.cars=[redCar,greenCar];
+   trafficSignals([{extra:{signals:[
+     {cx:-14,cy:0,ux:1,uy:0,width:8,offset:36,controller:1},
+     {cx:0,cy:-14,ux:0,uy:1,width:8,offset:0,controller:1}]}}],T);
+   state.t=0;
+   for(let j=0;j<20;j++)step(.1);
+   const stayed=redCar.ln===west&&redCar.s<=83&&greenCar.clearing>0;
+   state.t=36;
+   for(let j=0;j<50;j++){
+     step(.1);
+     if(greenCar.clearing>0&&greenCar.go<=.01)throw Error('stopped on phase change');
+     if(footprintsMeet(redCar.box,greenCar.box))throw Error('crossing collision');
+   }
+   if(!stayed||greenCar.ln!==north||redCar.ln!==east)throw Error('signal order');
+   state.t=saved;
+   trafficSignals([],T);south.cls='primary';
+   for(const ln of [west,south,east,north])ln.flow[1]=[];
    const a=car(west,75),b=car(south,75),block=car(east,5);
    T.cars=[a,b,block];block.go=0;
    for(let i=0;i<40;i++){planStreetTraffic(T);moveStreetCar(a,.1);moveStreetCar(b,.1)}

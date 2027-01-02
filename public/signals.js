@@ -1,13 +1,13 @@
 /* Stop-line direction and signal sites are derived from the street plan.
    The controller below is illustrative and uses the replay clock. */
 "use strict";
-function signalPhase(angle,time){
-  const t=(time+(Math.abs(Math.cos(angle))>.7071?36:0)+72000)%72;
-  return t<29?2:t<32?1:t<71?0:3; // green, amber, red, red + amber
+function signalPhase(angle,time,slot=36,cycle=72){
+  const t=((time+(Math.abs(Math.cos(angle))>.7071?slot:0))%cycle+cycle)%cycle;
+  return t<slot-7?2:t<slot-4?1:t<cycle-1?0:3;
 }
 function controllerPhase(s){
   if(s.rescuePhase!==undefined)return s.rescuePhase;
-  return s.offset===undefined?signalPhase(s.angle,state.t):signalPhase(Math.PI/2,state.t+s.offset);
+  return s.offset===undefined?signalPhase(s.angle,state.t):signalPhase(Math.PI/2,state.t+s.offset,s.slot,s.cycle);
 }
 function signalPole(wide){
   const dark=[.08,.09,.10],metal=[.38,.42,.43],p=[];
@@ -64,15 +64,33 @@ function trafficSignals(chunks,T){
   }
   T.signalGrid=grid;
 }
-function signalLimit(x,y,ux,uy,speed=0){
+function mustBrake(s,d,speed){
+  const phase=controllerPhase(s);
+  return phase!==2&&!(phase===1&&speed>1&&d-3.1<speed*.45+speed*speed/7);
+}
+// Associate the incoming stop line with the node, including cars just
+// past the paint. A second stop bar farther down the road is independent.
+function approachSignal(b,left){
+  const list=CITYLOOK.traffic.signalGrid?.get(Math.floor(b.x/40)+','+Math.floor(b.y/40));
+  let best,score=Infinity;
+  if(list)for(const s of list){
+    if(b.u*s.ux+b.v*s.uy<.85)continue;
+    const dx=s.cx-b.x,dy=s.cy-b.y,d=dx*s.ux+dy*s.uy;
+    const side=Math.abs(dx*s.uy-dy*s.ux);
+    if(side>s.width/2+.5||d>left+1||d<left-32)continue;
+    const error=Math.abs(left-d-14)+side;
+    if(error<score){score=error;best={s,distance:d}}
+  }
+  return best;
+}
+function signalLimit(x,y,ux,uy,speed=0,ignore){
   const list=CITYLOOK.traffic.signalGrid?.get(Math.floor(x/40)+','+Math.floor(y/40));
   let limit=Infinity;
   if(list)for(const s of list){
-    if(ux*s.ux+uy*s.uy<.85)continue;
+    if((ignore!==undefined&&s.controller===ignore)||ux*s.ux+uy*s.uy<.85)continue;
     const dx=s.cx-x,dy=s.cy-y,d=dx*s.ux+dy*s.uy;
     if(d<1.6||d>39||Math.abs(dx*s.uy-dy*s.ux)>s.width/2+.24)continue;
-    const phase=controllerPhase(s);
-    if(phase!==2 && !(phase===1&&speed>1&&d-3.1<speed*.45+speed*speed/7))limit=Math.min(limit,Math.max(0,d-3.1));
+    if(mustBrake(s,d,speed))limit=Math.min(limit,Math.max(0,d-3.1));
   }
   return limit;
 }

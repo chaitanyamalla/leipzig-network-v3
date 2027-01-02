@@ -194,10 +194,9 @@ body.clean #fleetBar{display:none}
 #fleetPin{background:#132136;color:white;border:1px solid #ffffff66;padding:10px 14px;border-radius:12px;cursor:pointer;max-width:230px;font:600 13px/1.45 system-ui;box-shadow:0 6px 20px #0004}
 #fleetPin span{display:block;color:#ffd144;margin-top:3px}
 #fleetPin:after{content:"";position:absolute;top:100%;left:calc(50% - 7px);border:7px solid transparent;border-top-color:#132136}
-#body3 #allFleet{width:100%;margin-top:6px;color:var(--signal);justify-content:space-between}
+#body3 #allFleet,#body3 #cards3{width:100%;margin-top:6px;color:var(--signal);justify-content:space-between}
 #body3 .fleetRow strong{min-width:61px;color:var(--signal);font-size:12px}
 #body3 .fleetRow small{color:#bdcfe1;font-size:12px}
-#cards3 summary{cursor:pointer;color:#d4e5f7;font-size:13px;font-weight:600;padding:12px 9px;border-bottom:1px solid #ffffff20}
 #body3 #sightBrowser h3{color:var(--signal);font-size:15px;letter-spacing:0;text-transform:none}
 #sightBrowser :is(input,select){width:100%;margin-bottom:6px;min-height:40px}
 #body3 #atlasCount{font-size:12px;margin:6px 0}

@@ -18,8 +18,8 @@ const url=process.env.URL||'http://127.0.0.1:4183/';
      const phase=[0,29,33,71].map(t=>signalPhase(Math.PI/2,t));
      const inventory=TREES.list.filter(t=>t.family<8).length;
      const junction=here.extra.signals.find(p=>p.width>11&&p.width<14);
-     const times=[0,36].map(t=>{
-       const prev=state.t;state.t=t;
+     const times=[0,junction.slot].map(t=>{
+       const prev=state.t;state.t=junction.cycle+t-junction.offset;
        const s=junction,limit=signalLimit(s.cx-9*s.ux,s.cy-9*s.uy,s.ux,s.uy);
        state.t=prev;return Number.isFinite(limit)?Math.round(limit):null;
      });

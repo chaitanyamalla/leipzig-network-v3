@@ -1126,7 +1126,8 @@ function buildChunkStreets(list, G, near, key){
       const [a,b,p]=deltas(row,X0,Y0).map(at2);
       const width=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const ux=(a[1]-b[1])/width,uy=(b[0]-a[0])/width;
-      signals.push({offset:SIGNAL_TIMES[key]?.[site],x:p[0],y:p[1],cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ux,uy,width,angle:Math.atan2(uy,ux),wide:width>7.5});
+      const [offset,slot,cycle,controller]=SIGNAL_TIMES[key]?.[site]||[];
+      signals.push({offset,slot,cycle,controller,x:p[0],y:p[1],cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ux,uy,width,angle:Math.atan2(uy,ux),wide:width>7.5});
     }
     for(const [ty,q] of paint)if(ty===8)guides.push(deltas(q,X0,Y0).map(at2));
     for(const [ty,q] of paint)if(ty===8)line(q,ty);
@@ -1695,7 +1696,7 @@ function driveCar(c, dt){                                 // returns false while
   const [x,y,a]=streetCarPose(c), ux=Math.cos(a), uy=Math.sin(a);
   const emergency=urgentCar(c),committed=c.clearing>0;
   let want=emergency?Math.min(21,Math.max(14,c.v*1.6))/c.v:1;
-  if(c.yielding)want=Math.min(want,.18);
+  if(c.yielding&&!committed)want=Math.min(want,.18);
   for (const d of [4, 7, 10]){ const X = x + ux*d, Y = y + uy*d; if (boxHit(X,Y,1.2,1.1,true)){ want = 0; break; } }
   // Speed-dependent spacing, with a hard minimum even on slow frames.
   const speed=c.v*(c.go??1),remaining=c.dir>0?c.ln.len-c.s:c.s;
@@ -1724,7 +1725,7 @@ function driveCar(c, dt){                                 // returns false while
     }
     const space=Math.max(0,gap-5.8-(c.extra||0)-(m.extra||0)),lead=m.v*(m.go??1);
     limit=Math.min(limit,space);
-    want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/(1.1*c.v));
+    want=Math.min(want,Math.sqrt(lead*lead+5*Math.max(0,space-speed*.85))/c.v,space/((committed?.82:1.1)*c.v));
   }
   for(const m of c.mates)follow(m,(m.s-c.s)*c.dir);
   if(c.passing&&c.passing.parked&&c.passing.ln===c.ln&&(c.passing.s-c.s)*c.dir> -10){
@@ -1735,7 +1736,7 @@ function driveCar(c, dt){                                 // returns false while
     const q=nextStreet(c);
     if(q){
       for(const m of q.ln.flow[q.dir])follow(m,remaining+(q.dir>0?m.s:q.ln.len-m.s));
-      const target=q.dot<.84?(emergency?7:4.8):(LANE_SPEED[q.ln.cls]||8)*(emergency?1.65:1);
+      const target=q.dot<.84?(emergency?7:c.unit?5:6.1):(LANE_SPEED[q.ln.cls]||8)*(emergency?1.65:1);
       want=Math.min(want,Math.sqrt(target*target+5*Math.max(0,remaining-7))/c.v);
     }
   }
@@ -1747,7 +1748,7 @@ function driveCar(c, dt){                                 // returns false while
   if(emergency||committed)c.wait=0;
   else if(stop<.15)c.wait=.32+.55*hash2(c.seed,4,9);
   else if(c.wait>0){c.wait-=dt;want=0;}
-  const v=Math.max(0,speed+Math.max(-4.6*dt,Math.min((emergency?4.1:2.15)*dt,want*c.v-speed)));
+  const v=Math.max(0,speed+Math.max(-4.6*dt,Math.min((emergency?4.1:committed?3.2:2.45)*dt,want*c.v-speed)));
   c.go=Math.min(v,dt>0?limit/dt:v)/c.v;
   c.s+=c.dir*Math.min(limit,c.v*c.go*dt);
   return ![-1.9, 0, 1.9].some(d => boxHit(x + ux*d, y + uy*d, 0.5, 0.75));
@@ -1778,16 +1779,17 @@ const cityStreetsLayer = {
     this.mats = streetMaterials(this);
     const inst = (geo, mat, cap, colour) => { const q = new THREE.InstancedMesh(geo, mat, cap); q.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (colour) q.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3); q.frustumCulled = false; q.count = 0; q.renderOrder = 5; this.scene.add(q); return q; };
-    const carMat = paintedInstances("car"), pm = pedMaterial(), solid = withFog(new THREE.MeshLambertMaterial({vertexColors:true}), null, "plain");
+    const carMat = paintedInstances("car",roadFinish), farCar = paintedInstances("car-far"), pm = pedMaterial(), solid = withFog(new THREE.MeshLambertMaterial({vertexColors:true}), null, "plain");
     this.solid = solid;prepareSignals(this,inst,solid);
     this.carM = KINDS3.map(k => inst(carMerged(k), carMat, 600, true)); this.parkM = this.carM.map(q => inst(q.geometry, carMat, 700, true));
     this.pedM = [0, 1].map(k => { const g = pedMerged(k); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); });
     // simpler copies for those that look small
-    this.parkM.push(...this.parkM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 700, true)));
-    this.carM.push(...this.carM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 600, true)));
+    this.parkM.push(...this.parkM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), farCar, 700, true)));
+    this.carM.push(...this.carM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), farCar, 600, true)));
     this.pedM.push(...this.pedM.slice().map(q => { const g = lowPoly(q.geometry, 0.1); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); }));
     this.halo=lampHalo(inst);
     this.carLenses=carLights(this);
+    this.brakes=inst(G3.box(.065,.28,.105,0,0,0),new THREE.MeshBasicMaterial({color:0xff2615}),440);
     prepareFleet(this,inst);this.crews=prepareCrews(this,inst);
     this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
     // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
@@ -1827,7 +1829,7 @@ const cityStreetsLayer = {
     fleetHits.length=0;
     NIGHT.cars.length=0;
     for(const f of this.fleet)f.mesh.count=0;
-    this.beacons.count=0;this.crews.begin(phone);
+    this.brakes.count=0;this.beacons.count=0;this.crews.begin(phone);
     if(state.playing)this.beaconTime+=dt;
     const showT = z >= 15.5 && G;
     if(showT){T.cx=(o.x-G.x)/G.m;T.cy=(G.y-o.y)/G.m;}
@@ -1847,12 +1849,23 @@ const cityStreetsLayer = {
         // Offscreen traffic keeps moving at a lower simulation frequency.
         c.elapsed=(c.elapsed||0)+dt*moving;
         if(phone&&!c.unit&&c.outside&&!urgentCar(c)&&!c.yielding&&c.elapsed<.16&&!map.isMoving()&&!POV.on&&moving)continue;
+        const priorSpeed=c.v*(c.go??1);
         const clear=moveStreetCar(c,Math.min(.25,c.elapsed));
         c.elapsed=0;
         if(c.unit&&!c.retired&&!c.pending&&moving&&state.speed===1)Dispatch.record(c,fleetNow);
-        const [x,y,a,zz]=streetCarPose(c);
+        const frame=c.unit&&fleetWatch?.unit===c.unit&&fleetWatch.frame;
+        const [x,y,a,zz]=frame&&frame.g===G?frame.pose:streetCarPose(c);
         if (!clear) continue;
         const X=gx+x*k,Y=gy+y*k; c.outside=!VIEW.sees(X,Y,c.parked?23:14,zz); if(c.outside)continue;
+        if(!c.parked&&this.brakes.count<440&&VIEW.ppm(X,Y)>9){
+          const speed=c.v*(c.go??1);
+          if(speed<.15||speed<priorSpeed-.025)c.brakeUntil=now+180;
+          if(c.brakeUntil>now){
+            const f=FLEET[c.fleet],body=f||CAR_KIND[KINDS3[c.k]];
+            const rear=f?f.half+.11:body.len+.05,side=f?f.w-.24:body.y-.25;
+            for(const d of [-side,side])put(this.brakes,this.brakes.count++,x-rear*Math.cos(a)-d*Math.sin(a),y-rear*Math.sin(a)+d*Math.cos(a),a,.92+zz);
+          }
+        }
         if(c.fleet!=null){
           drawFleet(this,c,x,y,a,.13+zz,put);
           c.crew=null;
@@ -1901,6 +1914,7 @@ const cityStreetsLayer = {
     NIGHT.paint(T,showT?z:0);
     this.halo.material.uniforms.screen.value.set(map.getCanvas().width,map.getCanvas().height);
     this.halo.visible=this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.19*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
+    shineUpdate(this);sendInstances(this.brakes,this.brakes.count);
     finishFleet(this);this.crews.finish();
     this.carM.forEach((M,i)=>{
       sendInstances(M,nc[i]);

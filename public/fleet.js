@@ -63,6 +63,10 @@ function fleetShape(k){
     box(windowTint,front-split-.18,.04,truck?.98:.78,(front+split)/2,side,roof-(truck?.72:.58));
     box(body,.095,.07,1.09,front-(fire?1.5:.9),side,roof-.58);
     box(black,.24,.14,.33,front-.05,s*(w+.06),roof-.72);
+    box(metal,.025,.115,.26,front-.177,s*(w+.06),roof-.72);
+    box(black,.065,.24,.055,front-.05,s*w,roof-.84);
+    box(metal,cab-.36,.16,.09,l-cab/2,s*(cw+.02),.39);
+    for(const pos of [tail+.35,split-.32])box(C.amber,.135,.045,.066,pos,s*(w+.026),.84);
     box(black,.2,.04,.055,split+.25,side,1.23);
     box(white,.09,.38,.2,l+.01,s*(cw-.24),.83);
     box(red,.09,.28,.19,-l+.015,s*(w-.24),.77);
@@ -94,6 +98,8 @@ function fleetShape(k){
       box(fire?metal:body,.06,w-.09,h-1.02,-l+.03,s*w/2,(h+.94)/2);
       box(black,.07,.045,h-1.04,-l+.02,s*.028,(h+.94)/2);
       box(metal,.08,.23,.06,-l,s*.19,1.47);
+      for(const z of [1.01,h-.26])box(metal,.06,.18,.07,-l-.03,s*(w-.15),z);
+      box(red,.05,.22,.07,-l-.02,s*(w-.19),h-.09);
       if(k<2)for(let i=0;i<5;i++)parts.push([G3.box(.05,.95,.14,0,0,0).rotateX(.48*s).translate(-l-.02,s*.49,1.22+i*.34),i%2?hi:red]);
     }
   }
@@ -109,10 +115,18 @@ function fleetShape(k){
       box(white,.29,.06,1.48,-l+.56,s*w,1.73);
       for(let j=0;j<4;j++)box(red,.3,.085,.16,-l+.56,s*w,1.16+j*.38);
       box(metal,.18,.15,1.12,-l+.01,s*.68,1.18);
+      // Rear-loader hydraulic rails, polished pistons and hopper hinges.
+      const rail=s*(w-.19);
+      box(black,2.1,.145,.12,tail+.83,rail,h+.05);
+      box(metal,.86,.085,.085,tail-.09,rail,h+.05);
+      box(body,.25,.24,.21,tail+.03,rail,h+.09);
+      box(metal,.24,.24,.24,tail-.43,rail,h-.03);
+      box(red,.1,.23,.15,-l+.055,s*(w-.18),2.85);
     }
     box(metal,.35,1.75,.2,-l+.05,0,.71);
     box(body,1.13,2*w,.39,-l+.67,0,2.89);
   }else{
+    for(const y of [-.78,-.59,.59,.78])box(body,span-.34,.048,.045,mid,y,h+.018);
     box(white,.93,.8,.125,split-.79,0,h+.075);
     for(let i=0;i<4;i++)box(metal,.055,.66,.025,split-.53-i*.17,0,h+.15);
   }
@@ -129,7 +143,7 @@ function fleetShape(k){
 }
 function prepareFleet(layer,inst){
   layer.fleet=FLEET.map((f,k)=>{
-    const mat=withFog(new THREE.MeshLambertMaterial({vertexColors:true,map:fleetPaint(k)}),null,"fleet");
+    const mat=withFog(new THREE.MeshLambertMaterial({vertexColors:true,map:fleetPaint(k)}),roadFinish,"fleet");
     const mesh=inst(fleetShape(k),mat,32);
     const lights=[];
     for(const s of [-1,1]){
@@ -378,15 +392,28 @@ function trackFleet(dt){
   }
   const w=fleetWatch;
   if(state.follow||EX.on){stopFleet();return}
-  if(map.isMoving())return;
+  if(map.isMoving()){w.frame=null;return}
   const T=CITYLOOK.traffic,c=w.unit.local;
   if(!c||c.pending||c.retired||Math.abs(Dispatch.clock()-Dispatch.lastSync)>2){
+    w.frame=null;
     const [lng,lat]=Dispatch.location(w.unit);
     if(map.getCenter().distanceTo({lng,lat})>.2||FZ.target!==null)
       map.jumpTo({center:[lng,lat],...camZoomStep(dt)});
     return;
   }
-  const [x,y,a,z]=streetCarPose(c);
+  // Share one sample with the WebGL pass. MapLibre can render more
+  // than once per tick and the simulation advances inside that pass.
+  const pose=streetCarPose(c),prev=w.frame;
+  if(prev&&prev.g===T.G&&prev.leg===c.leg){
+    const p=prev.pose,d=Math.hypot(pose[0]-p[0],pose[1]-p[1]);
+    if(d<5){
+      const turn=pose[2]-p[2];
+      pose[2]=p[2]+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*13));
+      if(c.parked&&prev.parked&&d<.03)pose.splice(0,4,...p);
+    }
+  }
+  w.frame={g:T.G,leg:c.leg,pose,parked:c.parked};
+  const [x,y,a,z]=pose;
   w.heading=90-a*180/Math.PI;
   if(w.needView){
     w.needView=false;
@@ -399,8 +426,13 @@ function trackFleet(dt){
   }
   let fx=x,fy=y;
   if(w.mode===4&&c.crew&&c.parked){
-    [fx,fy]=c.crew;
-    const angleKey=c.leg+"-"+SURVEY.stats.loaded;
+    const target=c.crew;
+    const prev=w.focus;
+    const mix=prev&&w.crewAngle===String(c.leg)?1-Math.exp(-dt*5):1;
+    fx=target[0]+((prev?.[0]??target[0])-target[0])*(1-mix);
+    fy=target[1]+((prev?.[1]??target[1])-target[1])*(1-mix);
+    w.focus=[fx,fy];
+    const angleKey=String(c.leg);
     if(w.crewAngle!==angleKey&&(!w.crewAngle||!SURVEY.pending)){
       w.crewAngle=angleKey;
       Object.assign(view,fleetView(T.G,fx,fy,a,z,w.k));
@@ -412,6 +444,11 @@ function trackFleet(dt){
     return;
   }
   const center=fleetCentre(T.G,fx,fy);
-  if(!Object.keys(view).length&&map.getCenter().distanceTo(center)<.02)return;
+  // Spherical distance rounds centimetre-scale motion to zero. Compare
+  // local metres directly, especially when easing away from a stop.
+  if(!Object.keys(view).length){
+    const o=maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
+    if(Math.hypot((o.x-T.G.x)/T.G.m-fx,(T.G.y-o.y)/T.G.m-fy)<.001)return;
+  }
   map.jumpTo({center,...view});
 }

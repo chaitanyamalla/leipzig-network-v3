@@ -272,6 +272,13 @@
     close();
     if(!spotFleet(k))fleetData.then(()=>{if(!spotFleet(k))exToast(tr("Fleet data unavailable","Flottendaten nicht verfügbar"))});
   }
+  function postcards(){
+    actions.length=2;
+    $("body3").innerHTML='<div class="actions3">'+btn(tr("‹ Explore","‹ Entdecken"),render)+'</div>'+
+      '<h3>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</h3><p>'+tr("Take a photo near a sight to collect it.","Fotografiere eine Sehenswürdigkeit vor Ort, um sie zu sammeln.")+'</p>'+
+      SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("");
+    pane.scrollTop=0;
+  }
   function fleetDirectory(){
     actions.length=2;
     const body=$("body3");
@@ -293,8 +300,7 @@
     $("body3").innerHTML='<div class="startPace">'+[["walk","Walk","Gehen"],["run","Run","Laufen"],["car","Drive","Fahren"]].map(([m,en,de])=>btn(tr(en,de),()=>{close();startExplore(m)})).join("")+'</div>'+
       '<button id="kickoff" '+bind(()=>{close();Match.open()})+'><span>⚽　Red Bull Arena</span><small>'+tr("Watch match","Zum Spiel")+' ›</small></button>'+
       '<button id="allFleet" disabled '+bind(fleetDirectory)+'>'+tr("City fleet","Stadtflotte")+'</button>'+
-      '<details id="cards3"><summary>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+'</summary><p>'+tr("Take a photo near a sight to collect it.","Fotografiere eine Sehenswürdigkeit vor Ort, um sie zu sammeln.")+'</p>'+
-      SIGHTS.map((s,i)=>btn('<time>'+(collected.has(s.id)?"✓":String(i+1).padStart(2,"0"))+'</time><span>'+esc(s[LANG])+'</span> ›',()=>{close();goToSight(s)},"station3")).join("")+'</details>'+
+      '<button id="cards3" '+bind(postcards)+'>'+tr("Postcards","Postkarten")+' · '+collected.size+' / '+SIGHTS.length+' ›</button>'+
       '<section id="sightBrowser"></section>';
     fleetLink();directory();
   }

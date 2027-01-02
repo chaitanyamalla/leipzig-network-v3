@@ -86,14 +86,14 @@ function yieldCorner(c,m){
 function crossingPath(T,req,q){
   const c=req.c;
   if(!q)return;
-  const budget=Math.min(22,req.radius+14);
+  const budget=req.controlled?46:38;
   let length=0;
-  while(q&&q.ln.len<=14&&length+q.ln.len<=budget&&(req.chain?.length||0)<5){
+  while(q&&q.ln.len<=(req.controlled?24:19)&&length+q.ln.len<=budget&&(req.chain?.length||0)<5){
     const choices=T.links.choices(q.ln,q.dir);
     const next=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
     if(!next||next.ln===c.ln)break;
     length+=q.ln.len;
-    if(choices.length>1||q.ln.junction?.[q.dir]||next.dot<.86){
+    if(req.controlled||choices.length>1||q.ln.junction?.[q.dir]||next.dot<.86){
       const p=q.dir>0?q.ln.pts.at(-1):q.ln.pts[0];
       const radius=Math.min(9,Math.max(4,...choices.map(v=>v.ln.hw+1)));
       (req.chain??=[]).push({x:p[0],y:p[1],z:p[2],radius,from:q,to:next});
@@ -103,7 +103,7 @@ function crossingPath(T,req,q){
   }
 }
 function crosses(a,b){
-  const nearby=(p,q)=>Math.abs(p.z-q.z)<1.65&&Math.hypot(p.x-q.x,p.y-q.y)<Math.max(p.radius,q.radius)+1;
+  const nearby=(p,q)=>Math.abs(p.z-q.z)<1.65&&Math.hypot(p.x-q.x,p.y-q.y)<Math.max(p.radius,q.radius)+2.5;
   if(nearby(a,b)){
     // Opposing through lanes can proceed together when both swept
     // footprints stay on separate lines all the way through the node.
@@ -130,14 +130,14 @@ function turnFree(c,from,to){
 }
 function trafficExitFree(T,c,q,req){
   const left=c.dir>0?c.ln.len-c.s:c.s;
-  if(left<17&&q){
+  if(left<req.hold+6&&q){
     if(!turnFree(c,c,q))return false;
     if(req.chain)for(const item of req.chain)if(!turnFree(c,item.from,item.to))return false;
   }
   // Look beyond short centreline fragments for enough room for the entire
   // vehicle, even when the next junction is just a few metres away.
   let distance=0;
-  const needed=Math.max(8+2*c.body.l,req.hold+c.body.l+2.2)+(req.extend||0);
+  const needed=Math.max(10+2*c.body.l,req.radius+2*c.body.l+4)+(req.extend||0);
   for(let i=0;q&&i<10&&distance<needed;i++){
     for(const m of q.ln.flow[q.dir]){
       if(m===c||m.pending||rescuePass(c,m))continue;
@@ -146,9 +146,14 @@ function trafficExitFree(T,c,q,req){
     }
     const p=lanePose(q.ln,q.dir,q.lane,q.dir>0?0:q.ln.len);
     const ux=Math.cos(p[2]),uy=Math.sin(p[2]);
-    if(!urgentCar(c)&&distance+signalLimit(p[0],p[1],ux,uy,0)<needed-3)return false;
-    for(let d=2;d<Math.min(q.ln.len,needed-distance);d+=3)
-      if(boxHit(p[0]+ux*d,p[1]+uy*d,1.6,c.body.w,true))return false;
+    if(!urgentCar(c)&&distance+signalLimit(p[0],p[1],ux,uy,0,req.signal?.s.controller)<needed-3)return false;
+    for(let d=2;d<Math.min(q.ln.len,needed-distance);d+=3){
+      const pose=lanePose(q.ln,q.dir,q.lane,q.dir>0?d:q.ln.len-d);
+      if(boxHit(pose[0],pose[1],1.6,c.body.w,true))return false;
+      // A neighbouring or merging queue may occupy this exit even if
+      // its cars belong to another lane object.
+      if(left<req.hold+3&&d>5&&occupiedSpace(c,vehicleBox(c,pose)))return false;
+    }
     distance+=q.ln.len;
     if(distance<needed)q=c.unit?Dispatch.next(c,q.leg):T.links.next(q.ln,q.dir,c.seed);
   }
@@ -236,8 +241,7 @@ function emergencyCorridor(T,e){
     const width=Math.min(c.ln.hw,e.ln.hw);
     if(width<c.body.w+e.body.w+.35||(!c.ln.oneway&&width<c.body.w*2+e.body.w+.25)){
       if(dot>.9&&along>0&&Math.abs(side)<2){
-        narrow=true;
-        c.targetShift=Math.max(0,shift);
+        narrow=true;c.targetShift=Math.max(0,shift);
       }
       continue;
     }
@@ -259,12 +263,38 @@ function emergencyCorridor(T,e){
   for(const s of T.signals||[]){
     const dx=s.cx-a.x,dy=s.cy-a.y,along=dx*a.u+dy*a.v;
     if(along< -6||along>70||Math.abs(dx*a.v-dy*a.u)>s.width/2+2||a.u*s.ux+a.v*s.uy<.85)continue;
+    if(s.rescuePhase!==undefined)continue;
     for(const other of T.signals){
-      if(Math.hypot(s.cx+s.ux*14-other.cx-other.ux*14,s.cy+s.uy*14-other.cy-other.uy*14)>26)continue;
-      if(Math.abs(other.ux*s.ux+other.uy*s.uy)<.71)other.rescuePhase=0;
-      else if(narrow&&other.rescuePhase!==0)other.rescuePhase=2;
+      if(s.controller!==undefined?other.controller!==s.controller:
+         Math.hypot(s.cx+s.ux*14-other.cx-other.ux*14,s.cy+s.uy*14-other.cy-other.uy*14)>26)continue;
+      other.rescuePhase=other===s?(narrow?2:controllerPhase(s)):0;
     }
   }
+}
+// Classes approximate signed priority routes. At equal rank in this
+// east/north frame a positive cross product means arrival from the right.
+const approachRank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1,minor:0,service:-1};
+function orderApproaches(candidates){
+  const close=[];
+  for(const a of candidates){
+    a.yields=0;
+    if(a.controlled||a.left>a.hold+6||a.left<a.hold-.5||urgentCar(a.c))continue;
+    for(const b of close){
+      if(Math.abs(a.x-b.x)>10||Math.abs(a.y-b.y)>10||!crosses(a,b))continue;
+      const p=a.c.box,q=b.c.box;
+      const side=p.u*q.v-p.v*q.u;
+      if(Math.abs(side)<.35)continue;
+      const rank=(approachRank[a.c.ln.cls]??0)-(approachRank[b.c.ln.cls]??0);
+      if(rank<0||(!rank&&side>0))a.yields++;
+      else b.yields++;
+    }
+    close.push(a);
+  }
+  // Votes, then waiting time, give a stable tie break for a four-way cycle.
+  candidates.sort((a,b)=>Number(b.left<b.hold-.5)-Number(a.left<a.hold-.5)||
+    Number(urgentCar(b.c))-Number(urgentCar(a.c))||
+    Number(b.controlled)-Number(a.controlled)||a.yields-b.yields||
+    (b.c.queueTime||0)-(a.c.queueTime||0)||a.left-b.left||a.c.seed-b.c.seed);
 }
 function planStreetTraffic(T){
   ROAD_SPACE.clear();
@@ -298,17 +328,23 @@ function planStreetTraffic(T){
     const left=c.dir>0?c.ln.len-c.s:c.s;
     if(left>(urgentCar(c)?65:36))continue;
     const opts=T.links.choices(c.ln,c.dir);
-    if(!opts.length||opts.length===1&&opts[0].dot>.86&&!c.ln.junction?.[c.dir])continue;
+    if(!opts.length)continue;
+    if(opts.length===1&&opts[0].dot>.86&&!c.ln.junction?.[c.dir]){
+      // A short approach stub cannot hold a waiting car beyond the bend.
+      const q=opts[0];
+      if(q.ln.len>14)continue;
+      const after=T.links.choices(q.ln,q.dir);
+      if(after.length<2&&!q.ln.junction?.[q.dir])continue;
+    }
     const p=c.dir>0?c.ln.pts.at(-1):c.ln.pts[0];
     const radius=Math.min(9,Math.max(4,...opts.map(q=>q.ln.hw+1)));
-    candidates.push({c,left,x:p[0],y:p[1],z:p[2],radius,hold:radius+c.body.l+1});
+    const b=c.box;
+    const signal=approachSignal(b,left);
+    const hold=Math.max(radius+c.body.l+1,signal?left-signal.distance+c.body.l+1:0);
+    candidates.push({c,left,x:p[0],y:p[1],z:p[2],radius,hold,controlled:!!signal,signal});
   }
   for(const e of urgent){emergencyCorridor(T,e);releaseRescue(T,e)}
-  // A committed movement always clears first, then rescue vehicles,
-  // then the oldest waiting approach. Never queue inside the conflict area.
-  candidates.sort((a,b)=>Number(b.left<b.hold-.5)-Number(a.left<a.hold-.5)||
-    Number(urgentCar(b.c))-Number(urgentCar(a.c))||
-    (b.c.queueTime||0)-(a.c.queueTime||0)||a.left-b.left||a.c.seed-b.c.seed);
+  orderApproaches(candidates);
   for(const req of candidates){
     const {c,left,x,y,z,hold}=req,b=c.box;
     req.responder=urgentCar(c);
@@ -323,13 +359,18 @@ function planStreetTraffic(T){
     }
     const conflict=active.some(r=>(!c.escape||r.responder)&&crosses(req,r));
     const inside=left<hold-.5;
-    const red=!urgentCar(c)&&signalLimit(b.x,b.y,b.u,b.v,c.v*(c.go??1))<left;
-    if(!inside&&(conflict||red||!trafficExitFree(T,c,q,req))){
+    const red=!req.responder&&req.signal&&req.signal.distance>=1.6&&
+      mustBrake(req.signal.s,req.signal.distance-(c.extra||0),c.v*(c.go??1));
+    if(red){
+      c.gate=Math.max(0,left-hold);
+      continue;
+    }
+    if(!inside&&(conflict||!trafficExitFree(T,c,q,req))){
       c.gate=Math.max(0,left-hold);
       continue;
     }
     if(left<hold+1.5){
-      c.clearing=left+hold+(req.extend||0);
+      c.clearing=left+req.radius+c.body.l+1+(req.extend||0);
       c.crossing={x,y,z,radius:req.radius,through:req.through,
         chain:req.chain?.map(({x,y,z,radius})=>({x,y,z,radius}))};
       active.push(req);

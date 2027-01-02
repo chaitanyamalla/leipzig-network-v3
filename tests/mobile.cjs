@@ -24,8 +24,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    state.t=43200;updateAtmosphere();
    const day=atm.day;
    const s=CITYLOOK.traffic.signals[0],phase=[];
-   for(const t of [0,29,33,71]){
-     state.t=720+t-s.offset;
+   for(const t of [0,s.slot-7,s.slot-3,s.cycle-1]){
+     state.t=s.cycle*2+t-s.offset;
      phase.push(signalLimit(s.cx-12*s.ux,s.cy-12*s.uy,s.ux,s.uy,2));
    }
    state.t=43200;

@@ -167,12 +167,17 @@ const Dispatch={
     for(const u of this.units){
       const old=u.local;
       u.local=null;
-      const {i,f,left}=this.sample(u,now),q=this.lane(u,i);
+      // Between clock scrubs the local physics owns the active leg. A
+      // schedule sample can roll over while braking just before a handoff.
+      const sample=this.sample(u,now);
+      const local=old&&!jump&&!old.pending&&!old.retired&&(!state.playing||state.speed===1)&&
+        old.ln===this.lanes.get(this.lines[u.route[old.leg]][0]);
+      const {f,left}=sample,i=local?old.leg:sample.i,q=this.lane(u,i);
       if(!q)continue;
       const line=this.lines[u.route[i]];
       if(fleetWatch?.id!==u.id&&Math.hypot(line[2]*C_KX-cx,line[3]*C_KY-cy)>radius+line[4])continue;
       let c;
-      if(old&&!jump&&(!state.playing||state.speed===1)&&old.leg===i&&old.ln===q.ln&&!old.retired)c=old;
+      if(local)c=old;
       else{
         const s=(q.dir>0?f:1-f)*q.ln.len;
         c={...q,s,unit:u,watchId:u.id,fleet:u.k,seed:900000+u.index,extra:FLEET[u.k].half-2.2,

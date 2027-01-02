@@ -28,6 +28,14 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  assert.deepEqual(report.counts,[12,6,8,16,16]);
  assert(report.ids===58&&report.sites===19&&report.maxBase<115&&report.maxGap<3.25);
  await p.locator('#tabs3 button').nth(2).click();
+ const buttons=await p.evaluate(()=>['allFleet','cards3'].map(id=>{
+   const el=document.getElementById(id),style=getComputedStyle(el);
+   return [el.offsetWidth,el.offsetHeight,style.color,style.backgroundColor];
+ }));
+ assert.deepEqual(buttons[0],buttons[1]);
+ await p.locator('#cards3').click();
+ assert.equal(await p.locator('#body3 .station3').count(),14);
+ await p.locator('#body3 .actions3 button').first().click();
  await p.locator('#allFleet').click();
  assert.equal(await p.locator('.fleetRow').count(),58);
  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/directory.jpg',quality:94});

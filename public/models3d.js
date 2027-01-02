@@ -55,7 +55,7 @@ function vehicleShine(mat){
     sh.fragmentShader = "uniform vec3 uEye, uSunD, uSunC, uSkyC, uLow; varying vec3 vSn, vSp, vLo;\n" + sh.fragmentShader.replace("#include <dithering_fragment>", `#include <dithering_fragment>
       { vec3 N = normalize(vSn), V = normalize(uEye - vSp), c = gl_FragColor.rgb; float nv = dot(N, V); if (nv < 0.0){ N = -N; nv = -nv; }
         vec3 R = reflect(-V, N); float top = max(vColor.r, max(vColor.g, vColor.b)), glass = 1.0 - smoothstep(0.17, 0.23, top);
-        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.18), 0.0)*1.07;                 // fuller colours
+        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.04), 0.0)*1.02;                 // fuller colours
         float az = atan(R.y, R.x)*7.0, i = floor(az), h = 0.05 + 0.22*fract(sin(i*12.9898)*43758.5453);      // house fronts mirrored in the windows
         float near_ = 1.0 - smoothstep(0.10, 0.45, fwidth(az)), line = mix(0.12, h, near_*glass);
         vec3 env = mix(uLow, uSkyC*(0.82 + 0.3*clamp(R.z, 0.0, 1.0)), smoothstep(line - 0.03, line + 0.03, R.z));
@@ -63,9 +63,9 @@ function vehicleShine(mat){
         // bands of light across the panes and the paint; they glide along as the vehicle passes the camera
         float side = 1.0 - smoothstep(0.35, 0.8, abs(N.z)), t = fract(vLo.x*0.17 + vLo.z*0.26 + atan(V.y, V.x)*0.9 + 0.13*floor(vLo.x*0.17)), w = clamp(fwidth(vLo.x)*0.17 + fwidth(vLo.z)*0.26, 0.012, 0.3);
         float band = smoothstep(0.10, 0.10 + w, t)*(1.0 - smoothstep(0.34, 0.34 + w, t)) + 0.6*smoothstep(0.42, 0.42 + w, t)*(1.0 - smoothstep(0.49, 0.49 + w, t));
-        env += uSkyC*band*side*mix(0.55, 0.9, glass);
+        env += uSkyC*band*side*mix(0.28, 0.54, glass);
         float s = max(dot(R, normalize(uSunD)), 0.0); c = mix(c, env, k) + uSkyC*0.10*smoothstep(0.25, 0.75, N.z)*(1.0 - smoothstep(0.75, 0.97, N.z)) + uSunC*(pow(s, 90.0)*0.9 + pow(s, 14.0)*0.14);
-        gl_FragColor.rgb = c; }`);
+        gl_FragColor.rgb = c*mix(.68,1.,smoothstep(.12,1.,vLo.z)); }`);
   };
   mat.customProgramCacheKey = () => "shine"; return mat;
 }
@@ -108,7 +108,7 @@ const TRAM3 = [[0.2, 0.46, C.skirt, 0.05, 0.02], [0.46, 0.62, C.blue, 0, 0], [0.
 MODELS.tramEnd.geo = () => {
   const g = veh3("tramEnd", TRAM3, {rF:0.95, rB:0.12, top:C.roof, noseDepth:1.0, doorCol:C.yellowD, doorZ:[0.46, 2.35]});
   rakeEnd(g, 9.6, 1.9, z => z < 0.9 ? 0.04 + (0.9 - z)*0.14 : (z - 0.9)*0.44);
-  return withParts(g, [...bogie(2.9), ...bogie(-2.9), [G3.box(3.6, 1.5, 0.3, -1.6, 0, 3.26), C.sbRoof], [G3.box(1.2, 1.3, 0.24, 1.8, 0, 3.22), C.metal],
+  return withParts(g, [...roofVents(-1.6,3.415),...bogie(2.9), ...bogie(-2.9), [G3.box(3.6, 1.5, 0.3, -1.6, 0, 3.26), C.sbRoof], [G3.box(1.2, 1.3, 0.24, 1.8, 0, 3.22), C.metal],
     [G3.box(0.06, 1.15, 0.2, 4.02, 0, 2.52), C.amber], [G3.box(0.1, 0.42, 0.13, 4.62, 0.62, 0.8), C.lamp], [G3.box(0.1, 0.42, 0.13, 4.62, -0.62, 0.8), C.lamp],
     [G3.box(0.3, 1.5, 0.14, 4.62, 0, 0.38), C.skirt], [G3.box(0.08, 0.10, 0.34, 3.5, 1.32, 2.0), C.mask], [G3.box(0.08, 0.10, 0.34, 3.5, -1.32, 2.0), C.mask],
     [G3.box(0.05, 0.05, 0.9, 4.28, 0.25, 1.5), C.tyre], [G3.box(4.0, 2.36, 0.05, -1.2, 0, 2.86), C.yellowD]]);
@@ -125,7 +125,7 @@ const BUS3 = [[0.22, 0.46, C.skirt, 0.04, 0.02], [0.46, 0.56, C.blue, 0, 0], [0.
 MODELS.bus.geo = () => {
   const g = veh3("bus", BUS3, {rF:0.5, rB:0.3, top:C.roof, noseDepth:0.5, rearDepth:0.3, doorCol:C.yellowD, doorZ:[0.46, 2.3]});
   rakeEnd(g, 12, 0.9, z => z < 0.8 ? (0.8 - z)*0.12 : (z - 0.8)*0.13); rakeEnd(g, 12, 0.6, z => Math.max(0, z - 1)*0.07, -1);
-  const parts = [[G3.box(3.2, 1.7, 0.26, -1.8, 0, 3.12), C.roof], [G3.box(1.6, 1.5, 0.2, 2.6, 0, 3.08), C.sbRoof], [G3.box(0.06, 1.6, 0.22, 5.74, 0, 2.46), C.amber],
+  const parts = [...roofVents(-1.8,3.255),[G3.box(3.2, 1.7, 0.26, -1.8, 0, 3.12), C.roof], [G3.box(1.6, 1.5, 0.2, 2.6, 0, 3.08), C.sbRoof], [G3.box(0.06, 1.6, 0.22, 5.74, 0, 2.46), C.amber],
     [G3.box(0.06, 0.5, 0.18, 5.97, 0.85, 0.7), C.lamp], [G3.box(0.06, 0.5, 0.18, 5.97, -0.85, 0.7), C.lamp], [G3.box(0.06, 0.24, 0.5, -5.98, 1.05, 1.1), C.red], [G3.box(0.06, 0.24, 0.5, -5.98, -1.05, 1.1), C.red],
     [G3.box(0.5, 0.06, 0.05, 6.0, 1.2, 2.5), C.tyre], [G3.box(0.1, 0.24, 0.4, 6.2, 1.3, 2.25), C.tyre], [G3.box(0.5, 0.06, 0.05, 6.0, -1.2, 2.5), C.tyre], [G3.box(0.1, 0.24, 0.4, 6.2, -1.3, 2.25), C.tyre]];
   for (const x of [3.25, -2.65]) for (const s of [-1, 1]) parts.push([G3.wheel(0.58, 0.04, x, s*1.27, 0.5, 20), C.skirt], [G3.wheel(0.48, 0.10, x, s*1.255, 0.48, 18), C.tyre], [G3.wheel(0.26, 0.13, x, s*1.255, 0.48, 12), C.metal]);
@@ -136,7 +136,7 @@ const SB3 = [[0.35, 0.8, C.skirt, 0.08, 0.03], [0.8, 1.25, C.green, 0, 0, C.gree
 MODELS.sbEnd.geo = () => {
   const g = veh3("sbEnd", SB3, {rF:1.25, rB:0.15, top:C.sbTop, noseDepth:2.0, doorCol:C.green, doorZ:[0.8, 2.75]});
   rakeEnd(g, 22.5, 3.0, z => z < 1.2 ? 0.05 + (1.2 - z)*0.25 : (z - 1.2)*0.72);
-  return withParts(g, [...bogie(6.6, 2.2, 0.42, 1.2), ...bogie(-8.6, 2.2, 0.42, 1.2), [G3.box(6, 1.9, 0.34, -2.5, 0, 3.98), C.sbRoof], [G3.box(0.1, 0.5, 0.14, 11.08, 0.8, 1.32), C.lamp], [G3.box(0.1, 0.5, 0.14, 11.08, -0.8, 1.32), C.lamp],
+  return withParts(g, [...roofVents(-2.5,4.145),...bogie(6.6, 2.2, 0.42, 1.2), ...bogie(-8.6, 2.2, 0.42, 1.2), [G3.box(6, 1.9, 0.34, -2.5, 0, 3.98), C.sbRoof], [G3.box(0.1, 0.5, 0.14, 11.08, 0.8, 1.32), C.lamp], [G3.box(0.1, 0.5, 0.14, 11.08, -0.8, 1.32), C.lamp],
     [G3.box(0.08, 1.2, 0.2, 10.0, 0, 2.86), C.amber], [G3.box(0.5, 0.5, 0.3, 11.1, 0, 0.72), C.tyre], [G3.box(9, 1.6, 0.4, -1.2, 0, 0.55), C.skirt]]);
 };
 MODELS.sbMid.geo = () => withParts(veh3("sbMid", SB3.map(b => b.slice(0, 5)), {rF:0.15, rB:0.15, top:C.sbTop, noseDepth:0, doorCol:C.green, doorZ:[0.8, 2.75]}),
@@ -165,6 +165,10 @@ function signPut(L, model, veh, m4){
 }
 function signEnd(L){ for (const k in L.signs){ const m = L.signs[k]; m.count = m.n; m.visible = m.n > 0; if (m.n){ m.instanceMatrix.needsUpdate = true; m.geometry.attributes.cell.needsUpdate = true; } } }
 
+// Shared vent slats on the rooftop HVAC boxes. Merged into each vehicle.
+function roofVents(x,z){
+  return Array.from({length:6},(_,i)=>[G3.box(.075,1.05,.022,x+(i-2.5)*.16,0,z),C.skirt]);
+}
 /* ---------------- cars ---------------- */
 // a rounded body: cross sections along the car [x, half width, bottom, top]; returns quads with flat shading
 function loftGeo(st, inset){
@@ -204,9 +208,42 @@ function carParts(kind, roofPaint = 1){
   const e = K.len, z = kind === "van" ? 0.74 : 0.66;
   for (const s of [-1, 1]) out.push([G3.box(0.08, 0.30, 0.13, e - 0.06, s*(K.y - 0.30), z), C.lamp, 0], [G3.box(0.06, 0.24, 0.16, -e + 0.03, s*(K.y - 0.25), 0.78), C.red, 0], [G3.box(0.12, 0.14, 0.10, K.cab[K.cab.length-1][0] - 0.2, s*(K.y + 0.14), 1.0), [0.12, 0.13, 0.14], 0]);
   out.push([G3.box(0.03, 0.46, 0.11, e + 0.01, 0, 0.44), [0.94, 0.94, 0.92], 0], [G3.box(0.03, 0.46, 0.11, -e - 0.01, 0, 0.56), [0.94, 0.94, 0.92], 0], [G3.box(0.05, 1.0, 0.12, e - 0.03, 0, 0.56), [0.10, 0.11, 0.12], 0]);
+  for(const side of [-1,1]){
+    const van=kind==="van";
+    // Window posts, recessed sill and door handles.
+    if(!van){
+      const [x,y,b,t]=K.cab[2];
+      out.push([G3.box(.087,.04,t-b,0,0,0).rotateX(side*.31).translate(x,side*y*.92,(b+t)/2),C.mask,0]);
+    }
+    out.push([G3.box(.15,.04,.034,van?.52:-.33,side*(K.y+.072),van?1.07:.86),C.metal,0],
+      [G3.box(K.w[0]-K.w[1]-.65,.05,.078,0,side*(K.y+.035),.29),C.skirt,0]);
+  }
+  if(K.shield)out.push([G3.box(.022,.032,1.43,-e-.018,0,1.18),C.mask,0]);
   return out;
 }
 const carMerged = kind => mergeParts(carParts(kind), "paint");
+// Lightweight sky reflection on the close vehicle meshes. Use the
+// existing street camera and lighting, no environment texture or extra pass.
+function roadFinish(sh){
+  Object.assign(sh.uniforms,SHINE_U);
+  sh.vertexShader="varying vec3 vBodyN,vBodyPos; varying float vHeight;\n"+sh.vertexShader.replace(
+    "#include <project_vertex>",`#include <project_vertex>
+      vHeight=position.z;
+      vBodyN=mat3(instanceMatrix)*normal;
+      vBodyPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;`);
+  sh.fragmentShader="uniform vec3 uEye,uSkyC,uSunC,uSunD,uLow; varying vec3 vBodyN,vBodyPos; varying float vHeight;\n"+sh.fragmentShader.replace(
+    "#include <dithering_fragment>",`
+    {
+      vec3 n=normalize(vBodyN),v=normalize(uEye-vBodyPos),r=reflect(-v,n);
+      float rim=1.-abs(dot(n,v));
+      float glass=smoothstep(.04,.095,vColor.b-vColor.r)*smoothstep(.86,1.16,vHeight);
+      vec3 sky=mix(uLow,uSkyC,smoothstep(-.12,.35,r.z));
+      float shine=.04+.18*glass+.16*rim*rim*rim;
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,sky,shine)+.27*uSunC*pow(max(0.,dot(r,normalize(uSunD))),42.);
+      gl_FragColor.rgb*=mix(.60,1.,smoothstep(.08,.84,vHeight));
+    }
+    #include <dithering_fragment>`);
+}
 // only the painted parts take the colour of the instance
 const paintedInstances = (key, extra) => withFog(new THREE.MeshLambertMaterial({vertexColors:true}), sh => {
   sh.vertexShader = "attribute float paint;\n" + sh.vertexShader.replace("#include <color_vertex>", "vColor = color;\n#ifdef USE_INSTANCING_COLOR\nvColor = mix(color, color*instanceColor, paint);\n#endif");
