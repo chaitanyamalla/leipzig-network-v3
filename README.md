@@ -189,6 +189,6 @@ Open the magnifying glass to look up a house number (for example **Augustusplatz
 
 Use the main branch, no framework preset, Node 22 or later, build command `node scripts/cloudflare.mjs` and output directory `build/pages`. Disable preview builds for the separate daily-data branch. Run in a clean checkout with no previous build/pages folder. Only the generated directory is public.
 
-This static build uses the email-app feedback fallback and skips the disconnected visit counter. It needs no API keys. The scheduled timetable still loads from GitHub. Browser storage including postcards is specific to the hostname.
+Pages sends feedback through a separate Cloudflare Worker at `/api/feedback`. Deploy Worker changes with `wrangler deploy --config feedback/wrangler.jsonc` from an authorized workstation. The GitHub Actions token remains Pages-only. The static build skips the visit counter. The scheduled timetable still loads from GitHub. Browser storage including postcards is specific to the hostname.
 
 GitHub Actions deploys main to `leipzig-v3`. The separate `leipzig-v3-backup` project serves only the redirect in `scripts/pages-redirect` on the former leipzig-network-v3.pages.dev address. Keep that redirect out of the production build.

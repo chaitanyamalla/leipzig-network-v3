@@ -7,9 +7,40 @@
 <link rel="icon" href="icon.svg">
 <meta name="theme-color" content="#122036">
 <link href="lib/maplibre-gl-4.7.1.css" rel="stylesheet">
-<script src="lib/maplibre-gl-4.7.1.js"></script>
-<script src="lib/three-r128.min.js"></script>
-<script src="bus-paths.js"></script>
+<link rel="preconnect" href="https://tiles.openfreemap.org">
+<link rel="preconnect" href="https://raw.githubusercontent.com">
+<link rel="preload" as="script" href="lib/maplibre-gl-4.7.1.js">
+<link rel="preload" as="script" href="lib/three-r128.min.js">
+<script>
+const DAYS_BASE = "https://raw.githubusercontent.com/chaitanyamalla/leipzig-network-v3/daily-data/days/";
+const ARCHIVE_DAYS = DAYS_BASE.replace("network-v3","network-opnv");
+function berlinNow(){
+  const f = new Intl.DateTimeFormat("en-CA", {timeZone:"Europe/Berlin", year:"numeric", month:"2-digit",
+    day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
+  const p = Object.fromEntries(f.formatToParts(new Date()).map(x => [x.type, x.value]));
+  const t = +p.hour*3600 + +p.minute*60 + +p.second + (Date.now() % 1000)/1000;
+  return {date:`${p.year}-${p.month}-${p.day}`, t, midnightMs: Date.now() - t*1000};
+}
+function addDays(iso, n){ const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+async function fetchWithTimeout(url, ms, opts = {}){
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, {...opts, signal:ac.signal}); } finally { clearTimeout(t); }
+}
+async function fetchDay(date){
+  for(const base of [DAYS_BASE,ARCHIVE_DAYS]){
+    try{
+      const response=await fetchWithTimeout(base+date+".json",3500,{priority:"high"});
+      if(!response.ok)continue;
+      const day=await response.json();
+      if(day.meta.date===date&&day.trips.length&&day.stopIndex.length)return day;
+    }catch{}
+  }
+  return null;
+}
+
+const initialDate=berlinNow().date;
+let firstSchedule=fetchDay(initialDate);
+</script>
 <style>
   *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b}
   #map{position:absolute;inset:0}
@@ -79,7 +110,9 @@
   #about .maker{margin:14px 0 4px;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,rgba(26,86,219,.1),rgba(0,122,51,.1));color:#17202b}
   #about .maker a{color:#1a56db;font-weight:600;white-space:nowrap}
   #about .credits{font-size:12px;color:#66788c}
-  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#eef1ee;z-index:5;font-size:18px}
+  #loading{position:absolute;left:50%;top:38%;transform:translateX(-50%);background:#142331e6;color:white;font-size:13px;border-radius:12px;padding:9px 14px;z-index:5;white-space:nowrap;pointer-events:none}
+  #loading button{display:block;pointer-events:auto}
+  #loading::before{content:"";display:inline-block;width:8px;height:8px;background:#ffcf32;border-radius:50%;margin-right:8px}
   .veh{border:0;background:none;cursor:pointer;padding:0}
   .veh .pill{display:inline-block;color:#fff;font-weight:800;font-size:11px;line-height:1;padding:5px 7px;border-radius:999px;
     box-shadow:0 2px 7px rgba(0,0,0,.35);border:1.5px solid #fff;white-space:nowrap}
@@ -458,7 +491,7 @@ try{
     window.__lnrResume=v;
     const el=document.getElementById("loading");
     el.textContent=document.documentElement.lang==="de"?"Wird fortgesetzt…":"Resuming…";
-    el.style.cssText="inset:auto 12px 100px auto;padding:7px 12px;border-radius:12px;background:#182233dc;color:white;font-size:12px";
+    el.style.cssText="inset:auto 12px 100px auto;transform:none;padding:7px 12px;border-radius:12px;background:#182233dc;color:white;font-size:12px";
   }
 }catch{}
 </script>
@@ -580,6 +613,9 @@ try{
   <div class="ticks"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span></div>
 </footer>
 
+<script src="lib/maplibre-gl-4.7.1.js"></script>
+<script src="lib/three-r128.min.js"></script>
+<script src="bus-paths.js"></script>
 <script>
 /* ---------- Language: English / Deutsch ----------
    Static text is swapped in place (text nodes, titles, aria-labels); text the script builds
@@ -1098,7 +1134,12 @@ const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0
       BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.52,0.48,0.43], BR_WALL = [0.74,0.70,0.63],
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 Promise.all([
-  fetch("bridges.json").then(r=>r.json()),
+  fetch("bridges.json",{priority:"low"}).then(async r=>{
+    // Keep the large mesh decode out of the first frame.
+    if(!replayReady)await new Promise(resolve=>window.addEventListener("replayready",resolve,{once:true}));
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    return r.json();
+  }),
   fetch("water-crossings.json").then(r=>r.json()).catch(()=>null)
 ]).then(([d,water])=>{
   const origin=maplibregl.MercatorCoordinate.fromLngLat([12.37,51.34],0);
@@ -3000,7 +3041,7 @@ function bboxOf(ring){
 }
 // Four hundred metre cells. Each record packs x/y (10 bits each), a
 // genus group, quarter-metre height and crown width, and stem diameter in cm.
-fetch("leipzig-trees.bin").then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(buf=>{
+fetch("leipzig-trees.bin",{priority:"low"}).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(buf=>{
   if(!buf)return;
   const v=new DataView(buf), n=v.getUint32(0,true), idx=new Map();
   let at=4+n*6;
@@ -4024,31 +4065,6 @@ map.on("moveend", () => {                 // after every camera move (gesture or
   if (z < 13) autoTilted = false;
 });
 // ---------- one timetable file per day; the page follows the real clock ----------
-const DAYS_BASE = "https://raw.githubusercontent.com/chaitanyamalla/leipzig-network-v3/daily-data/days/";
-const ARCHIVE_DAYS = DAYS_BASE.replace("network-v3","network-opnv");
-function berlinNow(){
-  const f = new Intl.DateTimeFormat("en-CA", {timeZone:"Europe/Berlin", year:"numeric", month:"2-digit",
-    day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
-  const p = Object.fromEntries(f.formatToParts(new Date()).map(x => [x.type, x.value]));
-  const t = +p.hour*3600 + +p.minute*60 + +p.second + (Date.now() % 1000)/1000;
-  return {date:`${p.year}-${p.month}-${p.day}`, t, midnightMs: Date.now() - t*1000};
-}
-function addDays(iso, n){ const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-async function fetchWithTimeout(url, ms, opts = {}){
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
-  try { return await fetch(url, {...opts, signal:ac.signal}); } finally { clearTimeout(t); }
-}
-async function fetchDay(date){
-  for(const base of [DAYS_BASE,ARCHIVE_DAYS]){
-    try{
-      const response=await fetchWithTimeout(base+date+".json",5500,{cache:"no-cache"});
-      if(!response.ok)continue;
-      const day=await response.json();
-      if(day.meta.date===date&&day.trips.length&&day.stopIndex.length)return day;
-    }catch{}
-  }
-  return null;
-}
 // live = the replay is locked to the wall clock (1x, today's file)
 const live = {on:false, midnightMs:0};
 function goLive(){
@@ -4060,7 +4076,9 @@ function goLive(){
 }
 function stopLive(){ live.on = false; }
 async function loadDay(date, allowSample){
-  let data = await fetchDay(date), sample = false;
+  const request=date===initialDate&&firstSchedule?firstSchedule:fetchDay(date);
+  firstSchedule=null;
+  let data=await request,sample=false;
   if (!data){
     if (!allowSample) return false;
     data = await (await fetch("data.json", {cache:"no-cache"})).json();
@@ -4116,9 +4134,10 @@ setTimeout(() => {
   b.onclick = () => location.reload();
   el.appendChild(b);
 }, 25000);
-map.on("load", async () => {
-  addMapLayers();
-  await loadOverrides();
+// Start when the style and local modules are ready. Vector tiles can still stream.
+const styleReady=new Promise(resolve=>map.once("style.load",resolve));
+const modulesReady=new Promise(resolve=>document.addEventListener("DOMContentLoaded",resolve,{once:true}));
+Promise.all([styleReady,modulesReady,loadOverrides()]).then(async () => {
   await loadDay(berlinNow().date, true);
   $("loading").remove();
   goLive();

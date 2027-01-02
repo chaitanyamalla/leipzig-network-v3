@@ -1291,6 +1291,7 @@ function cityChunks(D, opts){
   if (z < minZ || !vectorSrc || !map.getSource(vectorSrc)){ for (const ch of D.chunks.values()) ch.mesh.visible = false; return; }
   const t0 = performance.now();
   if (!D.idx || (D.featDirty && t0 - D.featAt > 900 && (!map.isZooming() || t0 - D.featAt > 2500))) featFn();
+  if (!D.idx){ D.featDirty = true; return; } // Vector tiles can arrive after the first frame.
   const verOf = opts.verOf || (k => D.ver + ":" + (D.cver?.get(k) || 0)), pov = typeof POV !== "undefined" && POV.on ? POV : null;
   const cv = map.getCanvas(), Wd = cv.clientWidth, Ht = cv.clientHeight;
   const near = pov ? {lng:pov.lon, lat:pov.lat} : map.unproject([Wd/2, Ht*0.85]);

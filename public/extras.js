@@ -83,10 +83,11 @@ if (!staticMap && (!["localhost", "127.0.0.1"].includes(location.hostname) || ne
 }, 2500));
 
 /* ---------------- feedback: the speech bubble in the menu bar, a short form, a mail to the maker (api/feedback.js) ---------------- */
+const feedbackURL=location.hostname==="leipzig-v3.pages.dev"?"https://leipzig3d.de/api/feedback":"/api/feedback";
 const FB = {to:"malla_007@outlook.de", ready:false, text:"", mail:""};
 const fbText = () => LANG === "de"
-  ? {about:"Über diese Karte", h:"Dein Feedback", ph:"Was gefällt dir? Was stimmt nicht?", mail:"Deine E-Mail (nur für eine Antwort, freiwillig)", go:"Senden", app:"Per E-Mail senden", busy:"Wird gesendet …", ok:"Danke! Deine Nachricht ist angekommen.", bad:"Das hat nicht geklappt. Bitte per E-Mail senden:", short:"Bitte schreib ein paar Worte.", addr:"Die E-Mail-Adresse stimmt nicht.", note:"Der Kartenausschnitt und die Bildschirmgröße werden mitgeschickt, nicht dein Standort."}
-  : {about:"About this map", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Your message has arrived.", bad:"That did not work. Please send it by e-mail:", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
+  ? {about:"Über diese Karte", h:"Dein Feedback", ph:"Was gefällt dir? Was stimmt nicht?", mail:"Deine E-Mail (nur für eine Antwort, freiwillig)", go:"Senden", app:"Per E-Mail senden", busy:"Wird gesendet …", ok:"Danke! Nachricht gesendet.", bad:"Versand nicht bestätigt. Dein Text bleibt hier erhalten.", short:"Bitte schreib ein paar Worte.", addr:"Die E-Mail-Adresse stimmt nicht.", note:"Der Kartenausschnitt und die Bildschirmgröße werden mitgeschickt, nicht dein Standort."}
+  : {about:"About this map", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Message sent.", bad:"Couldn’t confirm delivery. Your message is saved here.", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
 const fbInfo = () => { const c = map.getCenter(); return `Karte ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}, Zoom ${map.getZoom().toFixed(1)}, Uhr ${$("clock").textContent}, ${innerWidth}x${innerHeight}, ${LANG}`; };
 const fbMailto = () => `mailto:${FB.to}?subject=${encodeURIComponent("Feedback Leipzig Netz")}&body=${encodeURIComponent(FB.text.slice(0, 1500) + "\n\n--\n" + fbInfo())}`;
 function showFeedback(failed){
@@ -96,22 +97,23 @@ function showFeedback(failed){
   const mail = mk("input", {type:"email", placeholder:T.mail, value:FB.mail, maxLength:200, autocomplete:"email", oninput:() => { FB.mail = mail.value; }}); mail.setAttribute("aria-label", T.mail);
   const site = mk("input", {type:"text", tabIndex:-1, autocomplete:"off", className:"hp"}); site.setAttribute("aria-hidden", "true");
   const msg = mk("small", {className:"msg", textContent:failed ? T.bad : ""}); msg.setAttribute("role", "status");
-  const direct = FB.ready && !failed, go = mk("button", {type:"button", className:"go", textContent:direct ? T.go : T.app});
+  const direct = FB.ready, go = mk("button", {type:"button", className:"go", textContent:direct ? T.go : T.app});
   go.onclick = async () => {
     if (text.value.trim().length < 3){ msg.textContent = T.short; text.focus(); return; }
     if (!direct){ location.href = fbMailto(); return; }
     if (mail.value && !mail.checkValidity()){ msg.textContent = T.addr; mail.focus(); return; }
-    go.disabled = true; msg.textContent = T.busy;
-    const ok = await fetch("/api/feedback", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:text.value, mail:mail.value.trim(), site:site.value, info:fbInfo()})}).then(r => r.ok, () => false);
+    go.disabled = text.disabled = mail.disabled = true; msg.textContent = T.busy;
+    const ok = await fetch(feedbackURL, {method:"POST", signal:AbortSignal.timeout(15000), headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:text.value, mail:mail.value.trim(), site:site.value, info:fbInfo()})}).then(async r=>r.ok&&(await r.json()).ok===true).catch(()=>false);
     if (!ok){ if (go.isConnected) showFeedback(true); return; }
-    FB.text = ""; if (go.isConnected) c.replaceChildren(x, mk("h2", {textContent:T.ok}));
+    FB.text = ""; FB.mail = ""; if (go.isConnected) c.replaceChildren(x, mk("h2", {textContent:T.ok}));
   };
   c.replaceChildren(x, mk("h2", {textContent:T.h}), text, ...(direct ? [mail, site] : []), go, msg, mk("small", {textContent:T.note}), mk("button", {type:"button", className:"aboutLink", textContent:T.about, onclick:() => { close(); $("about").style.display = "block"; }}));
+  if(failed)msg.append(" ",mk("a",{textContent:T.app,href:fbMailto()}));
   c.classList.add("fb"); c.style.display = "block";
 }
 {
   const chip = $("fbBtn");
-  chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = !staticMap && await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
+  chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = staticMap || await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
   // on phones it sits in the corner of the map, under the zoom buttons
   const box = document.createElement("div"); box.id = "fbMap"; box.className = "maplibregl-ctrl maplibregl-ctrl-group"; box.innerHTML = `<button type="button" title="Feedback" aria-label="Feedback">${chip.querySelector("svg").outerHTML}</button>`; box.firstChild.onclick = e => { e.stopPropagation(); chip.click(); };
   document.querySelector(".maplibregl-ctrl-bottom-right").append(box);

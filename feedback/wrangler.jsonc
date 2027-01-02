@@ -1,0 +1,13 @@
+{
+  "name":"leipzig-v3-feedback",
+  "main":"worker.mjs",
+  "compatibility_date":"2026-06-01",
+  "workers_dev":false,
+  "preview_urls":false,
+  "routes":[
+    {"pattern":"leipzig3d.de/api/feedback","zone_name":"leipzig3d.de"},
+    {"pattern":"www.leipzig3d.de/api/feedback","zone_name":"leipzig3d.de"}
+  ],
+  "send_email":[{"name":"MAIL","destination_address":"malla_007@outlook.de"}],
+  "ratelimits":[{"name":"LIMIT","namespace_id":"39153","simple":{"limit":3,"period":60}}]
+}
