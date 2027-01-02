@@ -13,6 +13,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.waitForFunction(()=>replayReady);
  await p.locator('#fbMap button').click();
  await p.fill('#adCard textarea','Map test');
+ for(const [width,height] of [[390,844],[360,596],[320,340],[740,320],[390,844]]){
+   await p.setViewportSize({width,height});
+   await p.waitForTimeout(300);
+   const r=await p.locator('#adCard').boundingBox();
+   assert(r.x>=0 && r.y>=0 && r.x+r.width<=width && r.y+r.height<=height,JSON.stringify(r));
+   assert(await p.locator('#adCard').evaluate(el=>el.scrollWidth<=el.clientWidth));
+   await p.locator('#adCard .go').scrollIntoViewIfNeeded();
+   await p.locator('#adCard .go').click({trial:true,timeout:3000});
+ }
  await p.click('#adCard .go');
  await p.waitForSelector('#adCard .msg a');
  assert.equal(await p.inputValue('#adCard textarea'),'Map test');

@@ -340,3 +340,17 @@ body:is(.clean,.matchOn) #streetNames{display:none}
 @media(max-height:500px){
  body.exploring:not(.riding) #streetNames strong{bottom:12px;max-width:48vw}
 }
+
+/* Feedback shares the centered postcard element but uses panel coordinates. */
+body.glass #adCard.fb{transform:none;color:#1d2b3a;background:#fff;z-index:61}
+body.glass.night #adCard.fb{color:#eef4fc;background:#131c2b}
+body.glass #adCard.fb :is(input,textarea){font-size:16px;line-height:1.35;color:#172435;background:white}
+body.glass #adCard.fb .msg a{color:inherit;text-decoration:underline}
+@media(max-width:900px),(pointer:coarse){
+ body.glass #adCard.fb{
+   position:fixed;left:max(12px,calc(50vw - 190px));right:auto;width:min(380px,calc(100vw - 24px));
+   top:calc(var(--fb-y,0px) + var(--fb-gap,104px));
+   max-height:calc(min(100dvh,var(--fb-height,100dvh)) - var(--fb-gap,104px) - 12px - env(safe-area-inset-bottom));
+   overflow:auto;scroll-padding:12px;
+ }
+}

@@ -90,6 +90,16 @@ const fbText = () => LANG === "de"
   : {about:"About this map", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Message sent.", bad:"Couldn’t confirm delivery. Your message is saved here.", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
 const fbInfo = () => { const c = map.getCenter(); return `Karte ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}, Zoom ${map.getZoom().toFixed(1)}, Uhr ${$("clock").textContent}, ${innerWidth}x${innerHeight}, ${LANG}`; };
 const fbMailto = () => `mailto:${FB.to}?subject=${encodeURIComponent("Feedback Leipzig Netz")}&body=${encodeURIComponent(FB.text.slice(0, 1500) + "\n\n--\n" + fbInfo())}`;
+function fitFeedback(){
+  const card=$("adCard");
+  if(!card?.classList.contains("fb"))return;
+  const height=window.visualViewport?.height || innerHeight;
+  card.style.setProperty("--fb-height",height+"px");
+  card.style.setProperty("--fb-y",(window.visualViewport?.offsetTop || 0)+"px");
+  card.style.setProperty("--fb-gap",height<550?"8px":"104px");
+}
+window.visualViewport?.addEventListener("resize",fitFeedback);
+window.visualViewport?.addEventListener("scroll",fitFeedback);
 function showFeedback(failed){
   const c = $("adCard"), T = fbText(), mk = (tag, o = {}) => Object.assign(document.createElement(tag), o), close = () => { c.style.display = "none"; c.classList.remove("fb"); };
   const x = mk("button", {textContent:"×", className:"close", onclick:close}); x.setAttribute("aria-label", t("Close"));
@@ -109,7 +119,7 @@ function showFeedback(failed){
   };
   c.replaceChildren(x, mk("h2", {textContent:T.h}), text, ...(direct ? [mail, site] : []), go, msg, mk("small", {textContent:T.note}), mk("button", {type:"button", className:"aboutLink", textContent:T.about, onclick:() => { close(); $("about").style.display = "block"; }}));
   if(failed)msg.append(" ",mk("a",{textContent:T.app,href:fbMailto()}));
-  c.classList.add("fb"); c.style.display = "block";
+  c.classList.add("fb"); fitFeedback(); c.scrollTop=0; c.style.display = "block";
 }
 {
   const chip = $("fbBtn");
