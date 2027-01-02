@@ -190,12 +190,12 @@ if (kind > 0.5 && kind < 1.5){
   lit = max(lit, shopWin*0.85*fadeL);
 } else if (kind > 2.5){
   // tiled roof: rows of tiles
-  float fadeT = smoothstep(5.0, 16.0, vPx);
-  float row = fract(vW.y*2.6);
-  diffuseColor.rgb *= 1.0 - 0.20*fadeT*(1.0 - smoothstep(0.0, 0.3, row));
-  vec2 tile=floor(vW.xy*vec2(3.1,2.6));
-  diffuseColor.rgb *= .88+.14*h1(floor(vW.xy/3.))+.16*(h1(tile)-.5)*fadeT;
-  diffuseColor.rgb *= 1.-.21*fadeT*bd(.0,.13,fract(vW.x*3.1),fwidth(vW.x)*3.1);
+  vec2 grid = vW.xy*vec2(3.1,2.6);
+  vec2 px = max(fwidth(grid),vec2(.001));
+  float fadeT = smoothstep(5.0,16.0,vPx)*(1.-smoothstep(.32,.68,max(px.x,px.y)));
+  vec2 seam = abs(fract(grid+.5)-.5);
+  vec2 line = 1.-smoothstep(vec2(.045)-.5*px,vec2(.045)+.5*px,seam);
+  diffuseColor.rgb *= 1. + fadeT*(.11*(h1(floor(grid))-.5)-.16*line.y-.11*line.x);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.99), uSnow*0.9);
 } else if (kind > 1.5){
   diffuseColor.rgb *= 0.97 + 0.05*h1(floor(vW.xy*0.22));       // roofing felt in sheets

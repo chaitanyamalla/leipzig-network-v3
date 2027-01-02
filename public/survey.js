@@ -96,6 +96,25 @@ const SURVEY = {
     }
     return false;
   },
+  // Use one frame per measured plane, including faces triangulated around
+  // holes. Horizontal UV projection stretched tiles on steep mansards.
+  roofFrame(points,idx){
+    let x=0,y=0,z=0;
+    for(let i=0;i<idx.length;i+=3){
+      const a=points[idx[i]],b=points[idx[i+1]],c=points[idx[i+2]];
+      const u=b[0]-a[0],v=b[1]-a[1],w=b[2]-a[2];
+      const l=c[0]-a[0],m=c[1]-a[1],n=c[2]-a[2];
+      x+=v*n-w*m; y+=w*l-u*n; z+=u*m-v*l;
+    }
+    const slope=Math.hypot(x,y);
+    if(slope<1e-5)return;
+    const length=Math.hypot(slope,z),dx=-y/slope,dy=x/slope;
+    const cos=z/length,sin=slope/length,origin=points[idx[0]];
+    return p=>{
+      const a=p[0]-origin[0],b=p[1]-origin[1];
+      return [a*dx+b*dy,(b*dx-a*dy)*cos+(p[2]-origin[2])*sin,0,3];
+    };
+  },
   emit(key,toLocal,paint,near,quad){
     if(!this.enabled)return;
     if(near)ARCH.objectsAt(key,toLocal,quad);
@@ -115,6 +134,7 @@ const SURVEY = {
         const origin=points[idx[0]];
         const plane=kind===1&&profile&&ARCH.frame(points,idx);
         let uv=p=>kind===1?[Math.hypot(p[0]-origin[0],p[1]-origin[1]),p[2],h,1+sid*.04]:[p[0],p[1],0,kind];
+        if(near&&kind===3)uv=this.roofFrame(points,idx)||uv;
         if(plane){
           const step=sid===5?4.6:sid===6?4:sid===0?3.2:2.7;
           const scale=step*Math.max(1,Math.round(plane.length/step))/(plane.length||1);

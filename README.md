@@ -128,7 +128,7 @@ Hauptbahnhof has a replay-driven clock, modelled entrance arches and six tram ca
 
 The aerial layer uses 81 [GeoSN RGB orthophoto](https://www.geodaten.sachsen.de/downloadbereich-dop-4826.html) tiles across central Leipzig. Toggle it in Layers. Run `python3 scripts/imagery.py` from the repository root to download missing tiles. Imagery, building and rail surveys have different capture dates.
 
-The city streams 217 tiles with 172,596 building solids, including walls, ridges and sloped roofs. A building may comprise several solids. The converter keeps custom landmarks and excludes potential conflicts with mapped surface rails and railway platforms. Other structures can use the existing map extrusion renderer. Use `?survey=0` for comparison. Colours, windows, interiors and many small details are illustrative.
+The city streams 217 tiles with 172,596 building solids, including walls, ridges and sloped roofs. A building may comprise several solids. The offline roof cleanup removes open sheets only if the surviving shell has paired edges above ground. It retains wall geometry and solid order for heritage matching. Run `python3 scripts/clean_roofs.py` without flags for a dry run. The converter keeps custom landmarks and excludes potential conflicts with mapped surface rails and railway platforms. Other structures can use the existing map extrusion renderer. Use `?survey=0` for comparison. Colours, windows, interiors and many small details are illustrative.
 
 The street mesh uses V2's survey and transport data with a new pass over the packed coordinates. It reconciles coincident ramp vertices across tile boundaries, removes collapsed rings, trims 40 of 85 railway platform outlines for clearance, and retriangulates the changed platforms. The renderer samples neighbouring deck heights under tram tracks and draws bevelled street edges. Zeppelinbrücke represents a completed two-track layout. Terrain, crossings, ramps and deck elevations are approximations.
 
@@ -146,6 +146,7 @@ python3 scripts/build_tracks.py --tram build/tram.json --rail build/rail.json --
 PYTHONPATH=scripts python3 -c 'from finish_sites import fix_tracks; fix_tracks("build/tracks.json","public")'
 python3 scripts/refine.py ../leipzig-network-v2/public
 python3 scripts/survey.py /path/to/shapefiles
+python3 scripts/clean_roofs.py --write
 python3 scripts/heritage.py Leipzig.osm.pbf
 python3 scripts/road_detail.py Leipzig.osm.pbf
 python3 scripts/municipal_trees.py Baumkataster_Stadt_Leipzig.csv
